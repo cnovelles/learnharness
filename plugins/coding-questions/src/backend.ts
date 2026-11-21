@@ -1,4 +1,4 @@
-import type { PluginBackendContext } from "learnharness-plugin-api";
+import type { PluginBackendContext } from "orbitutor-plugin-api";
 import { definition, instructions, practiceInstructions, problemDefinition, readTests } from "./contract.ts";
 import { runTests } from "./runner.ts";
 

@@ -1,4 +1,4 @@
-import type { PluginProblemTypeDefinition, PluginQuestionTypeDefinition } from "learnharness-plugin-api";
+import type { PluginProblemTypeDefinition, PluginQuestionTypeDefinition } from "orbitutor-plugin-api";
 import type { CodingTests } from "./test-result.ts";
 
 export const QUESTION_TYPE_ID = "code";

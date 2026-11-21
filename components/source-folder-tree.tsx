@@ -9,7 +9,7 @@ import { chainRow } from "./chain-navigation";
 import { TreeCell, TreeCheckbox, TreeDisclosure, TreeGuide, TreeSeparator, treeBranchLayout, treeRowLayout } from "./tree-presentation";
 
 export type OrganizationChange = (action: OrganizationAction) => Promise<string | void>;
-export const SOURCE_DRAG_TYPE = "application/x-learnharness-source";
+export const SOURCE_DRAG_TYPE = "application/x-orbitutor-source";
 const DRAG_TYPE = SOURCE_DRAG_TYPE;
 const RowEditing = createContext<((editing: boolean) => void) | null>(null);
 

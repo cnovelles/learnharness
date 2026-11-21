@@ -1,4 +1,4 @@
-import type { PluginSubmission } from "learnharness-plugin-api";
+import type { PluginSubmission } from "orbitutor-plugin-api";
 import type { exportSheet } from "./capture.ts";
 type Image = Awaited<ReturnType<typeof exportSheet>>;
 

@@ -1,20 +1,20 @@
 # UI Showcase
 
 A runnable **Community developer gallery**, not a Core plugin. This frontend-only
-LearnHarness plugin demonstrates **all 15 public `ctx.ui` methods** across **12 families**
+OrbiTutor plugin demonstrates **all 15 public `ctx.ui` methods** across **12 families**
 in one scrollable, host-themed view, including page-body and explicit native-target
 surfaces. It has no backend, runtime dependencies, storage, workers or model generation.
 
 ## Requirements
 
-- A matching LearnHarness host with the public Tree, Markdown, knowledge-picker and
+- A matching OrbiTutor host with the public Tree, Markdown, knowledge-picker and
   surface APIs, including targetless `openSurface(surface, { signal })`.
 - Manifest API version **1** and the declared minimum app version are necessary but
   do not prove individual capabilities exist. Activation checks all 15 UI methods and
   required registrations and fails with an explicit missing-capability error; there
   is no copied or hand-rolled fallback. The presence of `openSurface` alone does not
   establish support for its targetless overload.
-- Node/npm and dependencies are development prerequisites only. LearnHarness does not
+- Node/npm and dependencies are development prerequisites only. OrbiTutor does not
   run npm when loading the built plugin.
 
 ## Development and Community installation
@@ -27,7 +27,7 @@ mkdir -p .sdk
 cp -R ../../types/. .sdk/
 ```
 
-In a LearnHarness source checkout instead, `npm run sdk` generates `.sdk/` via
+In an OrbiTutor source checkout instead, `npm run sdk` generates `.sdk/` via
 `../../scripts/build-plugin-types.mjs`. That command is **checkout-only**; the extracted
 kit does not include the host generator. SDK imports are type-only.
 
@@ -49,7 +49,7 @@ using the path shown in **Settings → Community plugins**, prepare dependencies
 build there. Alternatively copy the contents of the local built `dist/` into
 `<plugins-directory>/ui-showcase/dist/`. The host needs `ui-showcase/dist/manifest.json`,
 not a root-only manifest or nested `dist/ui-showcase/`. Refresh the list and enable
-**UI Showcase**; restart LearnHarness after changing already-loaded code. No separate
+**UI Showcase**; restart OrbiTutor after changing already-loaded code. No separate
 development registration is needed. Building does not install or enable the gallery.
 Cleanup replaces only `dist/`, refuses symlinked `dist/` or misplaced `dist/data/`,
 and preserves sibling `data/`. Never distribute persistent data. Use a temporary

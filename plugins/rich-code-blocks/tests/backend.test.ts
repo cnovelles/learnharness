@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { PluginBackendContext } from "learnharness-plugin-api";
+import type { PluginBackendContext } from "orbitutor-plugin-api";
 import { activate } from "../src/backend.ts";
 import { DEFAULT_SETTINGS, FAMILIES, INSTRUCTIONS, parseSettings } from "../src/contract.ts";
 

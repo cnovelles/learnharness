@@ -4,7 +4,7 @@ Custom **practice problem types** share the native practice lifecycle, not teach
 questions, a second lifecycle, a separate conclusion tool or a new assessment system.
 This describes the matching source/build. Match the target app using the downloaded skill's
 `bundle.json`; API v1 alone does not identify every available capability. Public types live in
-`src/core/plugin-problems.ts` and the type-only `learnharness-plugin-api` SDK.
+`src/core/plugin-problems.ts` and the type-only `orbitutor-plugin-api` SDK.
 
 ## Shared lifecycle
 
@@ -35,7 +35,7 @@ This describes the matching source/build. Match the target app using the downloa
 
 ```ts
 import { Type } from "typebox";
-import type { PluginBackendContext } from "learnharness-plugin-api";
+import type { PluginBackendContext } from "orbitutor-plugin-api";
 
 export function activate(ctx: PluginBackendContext) {
   return ctx.registerProblemType({
@@ -119,7 +119,7 @@ rerun processing; there is no across-crash exactly-once guarantee.
 with explicit `supportedContractVersions`. It returns an unregister function.
 
 ```ts
-import type { PluginProblemRenderer } from "learnharness-plugin-api";
+import type { PluginProblemRenderer } from "orbitutor-plugin-api";
 
 const renderer: PluginProblemRenderer<{ starter: string }, string> = {
   id: "example",

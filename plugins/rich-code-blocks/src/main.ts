@@ -1,4 +1,4 @@
-import type { PluginFrontendContext, PluginSettingsSchema, PluginWidgetHandle } from "learnharness-plugin-api";
+import type { PluginFrontendContext, PluginSettingsSchema, PluginWidgetHandle } from "orbitutor-plugin-api";
 import { FAMILIES, LABELS, LANGUAGES, parseSettings, type Family, type Settings } from "./contract.ts";
 import { RenderService } from "./render.ts";
 

@@ -82,7 +82,7 @@ mkdir -p .sdk
 cp -R ../../types/. .sdk/
 ```
 
-These projects use the local `learnharness-plugin-api` package through `file:.sdk`.
+These projects use the local `orbitutor-plugin-api` package through `file:.sdk`.
 The declarations are type-only, never a runtime host import. Set up the project's
 development dependencies and the SDK's declared peers/types separately;
 the source export does not supply a toolchain or installed dependencies. Consult
@@ -90,7 +90,7 @@ the source export does not supply a toolchain or installed dependencies. Consult
 A copied SDK by itself is not sufficient for typechecking without those prerequisites.
 
 `npm run sdk` is **checkout-only**: it invokes
-`../../scripts/build-plugin-types.mjs` from a LearnHarness source checkout with its
+`../../scripts/build-plugin-types.mjs` from an OrbiTutor source checkout with its
 dependencies. That host generator is not supplied in the downloaded kit; use the
 copy step above there. Flashcards is JavaScript and does not need `.sdk/` at all.
 

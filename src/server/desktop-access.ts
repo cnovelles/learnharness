@@ -17,7 +17,7 @@ export function desktopAPIAuthorized(
 	const expected = env.LH_DESKTOP_API_SECRET;
 	if (browserOnlyMode(env)) return true;
 	if (!expected || expected.length < 64) return false;
-	const supplied = headers.get("x-learnharness-desktop");
+	const supplied = headers.get("x-orbitutor-desktop");
 	if (!supplied) return false;
 	const actual = Buffer.from(supplied);
 	const wanted = Buffer.from(expected);
@@ -58,7 +58,7 @@ export function browserHostAllowed(host: string | null, env: Record<string, stri
  * Proxy's truncated body clone. Check before any route-specific work. */
 export function apiRequestRefusal(request: Request, env: Record<string, string | undefined> = process.env): string | undefined {
 	if (browserOnlyMode(env)) return browserAPIRefusal(request, env);
-	if (!desktopAPIAuthorized(request.headers, env)) return "Desktop API access requires the trusted LearnHarness window.";
+	if (!desktopAPIAuthorized(request.headers, env)) return "Desktop API access requires the trusted OrbiTutor window.";
 }
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -74,6 +74,6 @@ export function browserAPIRefusal(request: Request, env: Record<string, string |
 	const site = request.headers.get("sec-fetch-site");
 	const origin = request.headers.get("origin");
 	if ((site !== null && site !== "same-origin") || (origin !== null && origin !== subscriptionRequestOrigin(request))) {
-		return "Cross-site requests to the LearnHarness API are not allowed.";
+		return "Cross-site requests to the OrbiTutor API are not allowed.";
 	}
 }

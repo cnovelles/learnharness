@@ -50,11 +50,11 @@ test("host error brand is process-stable, shape-checked and rejects arbitrary nu
 	assert.equal(isPluginHostError(new PluginHostError(404, "missing")), true);
 	class OtherModuleHostError extends Error {
 		constructor(public status: number, message: string) {
-			super(message); Object.defineProperty(this, Symbol.for("learnharness.plugin-host-error"), { value: true });
+			super(message); Object.defineProperty(this, Symbol.for("orbitutor.plugin-host-error"), { value: true });
 		}
 	}
 	assert.equal(isPluginHostError(new OtherModuleHostError(409, "unavailable")), true);
-	for (const value of [new Error("ordinary"), { status: 400, message: "unbranded" }, new PluginHostError(200, "success"), new PluginHostError(499, "not allowed"), { [Symbol.for("learnharness.plugin-host-error")]: true, status: 404, message: 42 }]) assert.equal(isPluginHostError(value), false);
+	for (const value of [new Error("ordinary"), { status: 400, message: "unbranded" }, new PluginHostError(200, "success"), new PluginHostError(499, "not allowed"), { [Symbol.for("orbitutor.plugin-host-error")]: true, status: 404, message: 42 }]) assert.equal(isPluginHostError(value), false);
 });
 
 test("factory has no IO; disabled discovery never evaluates backend; broken packages remain visible", async t => {

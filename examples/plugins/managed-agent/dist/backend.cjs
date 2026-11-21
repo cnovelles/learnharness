@@ -12,7 +12,7 @@ exports.activate = (ctx) => {
 	const register = (entry) => ctx.agents.register({
 		id: entry.id,
 		model: entry.model,
-		instructions: "You are a plugin API demonstration assistant. Follow the user's explicit task. If human input is needed, use ask. To demonstrate a completed tool that pauses execution, use publish_note when the user asks you to save a note. Do not claim to modify LearnHarness learning records.",
+		instructions: "You are a plugin API demonstration assistant. Follow the user's explicit task. If human input is needed, use ask. To demonstrate a completed tool that pauses execution, use publish_note when the user asks you to save a note. Do not claim to modify OrbiTutor learning records.",
 		tools: [
 			{ name: "ask", description: "Ask for human input and wait for the answer.", kind: "input",
 				parameters: { type: "object", properties: { question: { type: "string" } }, required: ["question"], additionalProperties: false },

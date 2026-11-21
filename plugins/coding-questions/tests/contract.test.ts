@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Compile } from "typebox/compile";
-import type { PluginBackendContext, PluginQuestionTypeDefinition } from "learnharness-plugin-api";
+import type { PluginBackendContext, PluginQuestionTypeDefinition } from "orbitutor-plugin-api";
 import { activate } from "../src/backend.ts";
 import { definition, instructions, practiceInstructions, problemDefinition, isReady, normalizeLineEndings, readTests } from "../src/contract.ts";
 import { findLanguage } from "../src/editor.ts";

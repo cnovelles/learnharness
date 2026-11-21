@@ -1,6 +1,6 @@
-# Contributing to LearnHarness
+# Contributing to OrbiTutor
 
-Bug reports, focused fixes, documentation, reviews, and testing are welcome. LearnHarness is a maintainer-led project with a deliberate core learning experience.
+Bug reports, focused fixes, documentation, reviews, and testing are welcome. OrbiTutor is a maintainer-led project with a deliberate core learning experience.
 
 ## Project direction
 
@@ -52,6 +52,6 @@ Where suitable, we build on contributors’ implementations and work through rev
 
 A PR does not guarantee acceptance or inclusion in a particular release. Integration and publication are separate; consult the [work board](https://github.com/users/amosblomqvist/projects/2) and [releases](https://github.com/amosblomqvist/learnharness/releases) for current status.
 
-**Interested in contributing regularly?** If you’d like to help maintain LearnHarness, review and finish fixes, or support other contributors, email me at [contribute@learnharness.ai](mailto:contribute@learnharness.ai). Tell me a little about your interests and how you’d like to help.
+**Interested in contributing regularly?** If you’d like to help maintain OrbiTutor, review and finish fixes, or support other contributors, email me at [contribute@learnharness.ai](mailto:contribute@learnharness.ai). Tell me a little about your interests and how you’d like to help.
 
-LearnHarness is licensed under [AGPL-3.0](LICENSE).
+OrbiTutor is licensed under [AGPL-3.0](LICENSE).

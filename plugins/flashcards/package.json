@@ -1,9 +1,9 @@
 {
-  "name": "@learnharness/flashcards",
+  "name": "@orbitutor/flashcards",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Native flashcards and spaced review for LearnHarness. No Anki integration.",
+  "description": "Native flashcards and spaced review for OrbiTutor. No Anki integration.",
   "license": "AGPL-3.0-only",
   "scripts": {
     "build": "node scripts/build.mjs",

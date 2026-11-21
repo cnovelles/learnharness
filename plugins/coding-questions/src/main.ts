@@ -1,4 +1,4 @@
-import type { PluginFrontendContext, PluginProblemRenderer, PluginQuestionRenderer } from "learnharness-plugin-api";
+import type { PluginFrontendContext, PluginProblemRenderer, PluginQuestionRenderer } from "orbitutor-plugin-api";
 import { QUESTION_TYPE_ID, PROBLEM_TYPE_ID, type CodingPayload, type CodingQuestionPayload } from "./contract.ts";
 import { mountAnswered, mountAnswerEditor, mountSubmissionEditor } from "./editor.ts";
 import { mountTestResult } from "./result-view.ts";

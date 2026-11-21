@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { PluginTreeRow } from "learnharness-plugin-api";
+import type { PluginTreeRow } from "orbitutor-plugin-api";
 import { mountGallery } from "../src/gallery.ts";
 import { createFixture, type MountRecord } from "./fixture.ts";
 
