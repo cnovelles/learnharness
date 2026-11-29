@@ -1,0 +1,16 @@
+{
+	"$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+	"bootstrap-sha": "0292b85bcce080cc685f85d174a8cb2cc553a0ad",
+	"include-component-in-tag": false,
+	"include-v-in-tag": true,
+	"bump-minor-pre-major": true,
+	"draft": true,
+	"force-tag-creation": true,
+	"packages": {
+		".": {
+			"release-type": "node",
+			"release-as": "0.8.0",
+			"changelog-path": "CHANGELOG.md"
+		}
+	}
+}

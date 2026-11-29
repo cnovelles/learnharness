@@ -1,0 +1,31 @@
+# Fork only (OrbiTutor desktop). It reads the Conventional Commits on the
+# fork branch and keeps one release PR open with the next version and the
+# CHANGELOG. A merge of that PR makes the tag and a DRAFT release. Nothing
+# is published until the owner publishes the draft. See docs/fork-releases.md.
+name: Release PR
+
+on:
+  push:
+    branches: [mobile/phone-access]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    if: github.repository == 'cnovelles/learnharness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          target-branch: mobile/phone-access
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
