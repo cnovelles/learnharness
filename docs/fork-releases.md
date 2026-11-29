@@ -32,6 +32,13 @@ The first release uses `"release-as": "0.8.0"`. After the `0.8.0` release PR mer
 
 - In the repo settings, turn on "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General). Without it, the workflow cannot open the release PR.
 
+## The tag rule
+
+The ruleset "release tags: protect" covers `refs/tags/v*`. It lets anyone with write access (release-please too) make a new `v*` tag. It blocks a change or a deletion of a `v*` tag, with no bypass. Thus a published version always points at the same commit.
+
+- Do not push a `v*` tag by hand. release-please makes the tag when the release PR merges.
+- A wrong tag stays. To fix a bad release, make a new patch release. Do not move the tag.
+
 ## The installers
 
 - The update feed is the fork's own GitHub Releases (`publish` in [`electron-builder.yml`](../electron-builder.yml), `owner: cnovelles`). A packaged fork app never reads upstream's releases.
