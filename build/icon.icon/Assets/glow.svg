@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>OrbiTutor icon layer: glow</title>
+  <defs>
+    <radialGradient id="glow" cx="500" cy="484" r="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#145F37"/>
+      <stop offset="0.2" stop-color="#155131"/>
+      <stop offset="0.4" stop-color="#18412B"/>
+      <stop offset="0.6" stop-color="#183223"/>
+      <stop offset="0.8" stop-color="#18201C"/>
+      <stop offset="1" stop-color="#181818"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+</svg>
