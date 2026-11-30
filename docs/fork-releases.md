@@ -30,7 +30,15 @@ The first release uses `"release-as": "0.8.0"`. After the `0.8.0` release PR mer
 
 ## One-time setup
 
-- In the repo settings, turn on "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General). Without it, the workflow cannot open the release PR.
+- In the repo settings, turn on "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General). Without it, the workflow cannot open the release PR. This is done (2026-11-30).
+
+What a release cannot do by itself (checked 2026-11-30):
+
+- Workflows get a read-only token by default. Only `release-please.yml` asks for write access, and its action is pinned to a commit SHA.
+- A tag or a release that release-please makes starts no other workflow.
+- The two "Notify website" workflows run only in the upstream repository (`if: github.repository == 'amosblomqvist/learnharness'`). A fork release cannot reach any website.
+- The fork has no secrets. Thus no workflow can sign or notarize a Mac app.
+- A workflow from an outside contributor's PR waits for the owner's approval and gets a read-only token. No workflow uses `pull_request_target`.
 
 ## The tag rule
 
@@ -47,6 +55,17 @@ The ruleset "release tags: protect" covers `refs/tags/v*`. It lets anyone with w
 - An auto-update needs `latest-mac.yml` and the ZIP in the release. A release without them gives an updater log line, and the app keeps working.
 
 ## Upstream syncs
+
+Upstream also uses `v<version>` tags, and its numbers are different from the fork numbers. Thus a local clone must store upstream tags under `upstream/` (for example `upstream/v0.7.0`), so that they do not collide with fork tags of the same name:
+
+```bash
+git config remote.origin.tagOpt --no-tags
+git config --add remote.origin.fetch '+refs/tags/*:refs/tags/upstream/*'
+git fetch origin
+```
+
+- Do not run `git fetch origin --tags`.
+- Do not push to `fork` with `--tags` or `--follow-tags`.
 
 These fork lines can conflict at each upstream sync. Keep the fork side:
 
