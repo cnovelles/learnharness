@@ -47,6 +47,8 @@ The ruleset "release tags: protect" covers `refs/tags/v*`. It lets anyone with w
 - Do not push a `v*` tag by hand. release-please makes the tag when the release PR merges.
 - A wrong tag stays. To fix a bad release, make a new patch release. Do not move the tag.
 
+Known risk (accepted by the owner on 2026-11-30): `release.yml` (from upstream) starts on each `v*` tag that a person pushes, and it has no repository guard. Without secrets, its macOS job fails. Its Windows and Linux jobs can still upload unsigned installers to a GitHub release. Only accounts with write access can push a tag, and today that is only the owner. Upstream keeps the workflow, so the fork keeps the file unchanged and avoids sync conflicts. To close the risk, turn off `release.yml` in Settings, Actions (no file change). Close it before the fork adds collaborators or signing secrets.
+
 ## The installers
 
 - The update feed is the fork's own GitHub Releases (`publish` in [`electron-builder.yml`](../electron-builder.yml), `owner: cnovelles`). A packaged fork app never reads upstream's releases.
