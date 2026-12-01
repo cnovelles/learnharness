@@ -34,7 +34,7 @@ function appWindow() {
 		static getAllWindows() { return []; }
 	}
 	const app = Object.assign(new EventEmitter(), {
-		isPackaged: true, name: "LearnHarness", setName() {},
+		isPackaged: true, name: "OrbiTutor", setName() {},
 		getPath: () => "/fixture/user-data", setPath() {},
 		requestSingleInstanceLock: () => false, quit() {}, whenReady: async () => {},
 	});

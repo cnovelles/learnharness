@@ -292,7 +292,7 @@ test("allowed requests reach the server with the desktop secret and without phon
 		const token = await pairedToken(h);
 		const res = await h.fetch(`${h.base}/api/chat?x=1`, {
 			method: "POST",
-			headers: { authorization: `Bearer ${token}`, "content-type": "application/json", cookie: "evil=1", origin: "https://evil.invalid", "x-learnharness-desktop": "forged" },
+			headers: { authorization: `Bearer ${token}`, "content-type": "application/json", cookie: "evil=1", origin: "https://evil.invalid", "x-orbitutor-desktop": "forged" },
 			body: JSON.stringify({ chatId: "chat_1", input: { type: "text", text: "hi" } }),
 		});
 		assert.equal(res.status, 200);
@@ -301,7 +301,7 @@ test("allowed requests reach the server with the desktop secret and without phon
 		const req = h.seen[0]!;
 		assert.equal(req.method, "POST");
 		assert.equal(req.url, "/api/chat?x=1");
-		assert.equal(req.headers["x-learnharness-desktop"], SECRET);
+		assert.equal(req.headers["x-orbitutor-desktop"], SECRET);
 		assert.equal(req.headers.authorization, undefined);
 		assert.equal(req.headers.cookie, undefined);
 		assert.equal(req.headers.origin, undefined);
@@ -479,7 +479,7 @@ test("an unreachable server gives 502", async () => {
 test("the certificate is a valid self-signed P-256 certificate, and the pin is the SPKI SHA-256", () => {
 	const { key, cert } = createCertificate();
 	const x509 = new crypto.X509Certificate(cert);
-	assert.equal(x509.subject, "CN=LearnHarness Phone Access");
+	assert.equal(x509.subject, "CN=OrbiTutor Phone Access");
 	assert.equal(x509.issuer, x509.subject);
 	assert.equal(x509.ca, false);
 	assert.ok(x509.verify(x509.publicKey), "self-signed signature is valid");
@@ -648,7 +648,7 @@ test("phone writes: each folder action reaches the server as checked JSON with t
 		assert.deepEqual(posts.map((r) => JSON.parse(r.body)), actions);
 		for (const r of posts) {
 			assert.equal(r.url, "/api/graph/sources");
-			assert.equal(r.headers["x-learnharness-desktop"], SECRET);
+			assert.equal(r.headers["x-orbitutor-desktop"], SECRET);
 			assert.equal(r.headers["content-type"], "application/json");
 			assert.equal(Number(r.headers["content-length"]), Buffer.byteLength(r.body));
 			assert.equal(r.headers.authorization, undefined);
@@ -657,7 +657,7 @@ test("phone writes: each folder action reaches the server as checked JSON with t
 		const gets = seen.filter((r) => r.method === "GET");
 		assert.equal(gets.length, 1);
 		assert.equal(gets[0]!.url, "/api/graph/sources");
-		assert.equal(gets[0]!.headers["x-learnharness-desktop"], SECRET);
+		assert.equal(gets[0]!.headers["x-orbitutor-desktop"], SECRET);
 	} finally {
 		await h.close();
 	}

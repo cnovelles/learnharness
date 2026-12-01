@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { PluginAction, PluginActionPlacement, PluginFrontendContext, PluginUi, PluginView } from "learnharness-plugin-api";
+import type { PluginAction, PluginActionPlacement, PluginFrontendContext, PluginUi, PluginView } from "orbitutor-plugin-api";
 import { activate, REQUIRED_UI_METHODS } from "../src/main.ts";
 import { createFixture } from "./fixture.ts";
 

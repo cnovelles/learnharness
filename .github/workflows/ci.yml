@@ -30,6 +30,8 @@ jobs:
       - run: npm ci
       - run: npm run plugins:setup
       - run: npm run typecheck
+      # Mobile fork: no old name outside scripts/rebrand.allow.json.
+      - run: npm run rebrand:check
       - run: npm test
       - run: npm run lint
 

@@ -27,7 +27,7 @@ const { createCertificate, spkiPin } = require("../../electron/phone-access-tls.
 
 /** The per-launch desktop capability, as electron/main.cjs makes it. */
 const SECRET = "d".repeat(64);
-const DESKTOP = { "x-learnharness-desktop": SECRET };
+const DESKTOP = { "x-orbitutor-desktop": SECRET };
 
 const PROBE_TEXT =
 	"Welcome. Before we plan anything, I want to see what you already know about the tides. " +

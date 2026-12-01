@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import type { PluginBackendContext, PluginQuestionGradingContext, PluginQuestionTypeDefinition, JsonValue } from "learnharness-plugin-api";
+import type { PluginBackendContext, PluginQuestionGradingContext, PluginQuestionTypeDefinition, JsonValue } from "orbitutor-plugin-api";
 import { activate } from "../src/backend.ts";
 import type { CodingQuestionPayload } from "../src/contract.ts";
 import { readTestResult } from "../src/test-result.ts";

@@ -112,7 +112,7 @@ async function showPair() {
 	const tick = () => {
 		const left = Math.max(0, Math.round((result.expiresAt - Date.now()) / 1000));
 		text($("pairDetail"), left > 0
-			? `Scan this code with the LearnHarness phone app. It works one time and expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}.`
+			? `Scan this code with the OrbiTutor phone app. It works one time and expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}.`
 			: "This code has expired. Show a new one.");
 		if (left === 0) clearInterval(pairTimer);
 	};

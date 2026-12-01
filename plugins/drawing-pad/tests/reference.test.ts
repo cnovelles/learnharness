@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { PluginSessionViewInput } from "learnharness-plugin-api";
+import type { PluginSessionViewInput } from "orbitutor-plugin-api";
 import { referenceFor } from "../src/reference.ts";
 const question = { id: "q", kind: "quiz", question: "$x^2$?", context: "**Context**", mode: "single-select",
   options: [{ value: "b", label: "$b$", description: "do not leak old quiz description" }, { value: "a", label: "$a$" }],

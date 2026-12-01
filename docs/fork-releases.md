@@ -1,12 +1,12 @@
 # Fork versions and releases (OrbiTutor desktop)
 
-This file is only in the mobile fork. Upstream LearnHarness does not have it. For the build pipeline and the release workflow, read [Desktop builds and releases](desktop-release.md).
+This file is only in the mobile fork (OrbiTutor). Upstream LearnHarness does not have it. For the build pipeline and the release workflow, read [Desktop builds and releases](desktop-release.md). <!-- rebrand-keep -->
 
 ## The version scheme
 
-- The fork has its own [semver](https://semver.org) line. It does not use the upstream numbers. The first fork version is `0.8.0`. The upstream base of `0.8.0` is LearnHarness `0.7.0`.
+- The fork has its own [semver](https://semver.org) line. It does not use the upstream numbers. The first fork version is `0.8.0`. The upstream base of `0.8.0` is OrbiTutor `0.7.0`.
 - The fork stays on `0.x` until the public launch. The launch release is `1.0.0`.
-- Each release note names its LearnHarness base, for example "Based on LearnHarness 0.7.0".
+- Each release note names its OrbiTutor base, for example "Based on OrbiTutor 0.7.0".
 - The iPhone app (`cnovelles/learnharness-mobile`) has its own version line. The two apps do not share a number. The pairing protocol number (`PROTOCOL` in the phone's `src/lib/pairing.ts`) decides which phone and Mac versions work together.
 - The tag is `v<version>`, for example `v0.8.0`. The release workflow refuses a tag that is not equal to `v` + the `package.json` version.
 
@@ -22,7 +22,7 @@ How the next version comes from the commits (Conventional Commits):
 
 1. Merge commits into `mobile/phone-access`.
 2. The `Release PR` workflow ([`release-please.yml`](../.github/workflows/release-please.yml)) keeps one release PR open. The PR changes the version in `package.json` and `package-lock.json` and adds the new section to `CHANGELOG.md`.
-3. Read the release PR. Add the LearnHarness base line to the new CHANGELOG section if the PR does not have it.
+3. Read the release PR. Add the OrbiTutor base line to the new CHANGELOG section if the PR does not have it.
 4. Merge the release PR. release-please then makes the tag and a DRAFT GitHub release (`draft` and `force-tag-creation` in [`release-please-config.json`](../release-please-config.json)). Nothing is public yet.
 5. Build and add the installers to the draft (see "The installers" below). Then publish the draft by hand.
 

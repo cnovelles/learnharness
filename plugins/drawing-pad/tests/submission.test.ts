@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { PluginSubmission } from "learnharness-plugin-api";
+import type { PluginSubmission } from "orbitutor-plugin-api";
 import { appendDrawing } from "../src/submission.ts";
 const existing = { type: "image" as const, mimeType: "image/png", data: "existing" };
 const drawing = { type: "image" as const, mimeType: "image/png" as const, data: "drawing" };

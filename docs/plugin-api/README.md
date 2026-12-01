@@ -6,7 +6,7 @@
 
 This is the complete structural reference generated from the matching portable SDK. It includes public type exports, every declared field/method/overload, nested object members and referenced local supporting types. Follow the linked guides for lifecycle, validation, recovery and interaction rules; types alone do not promise runtime behavior.
 
-The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtime imports from `learnharness-plugin-api`. Host implementation functions/constants may occur in declaration files; they are not callable SDK exports. Supporting declarations below explain type relationships, not extra plugin capabilities. Opaque identities remain host-created.
+The SDK is **type-only**. Call the contexts supplied by OrbiTutor, not runtime imports from `orbitutor-plugin-api`. Host implementation functions/constants may occur in declaration files; they are not callable SDK exports. Supporting declarations below explain type relationships, not extra plugin capabilities. Opaque identities remain host-created.
 
 ## Entry points
 
@@ -254,6 +254,6 @@ These are reachable through public data, event, inheritance or helper-type relat
 
 ## External types
 
-Standard JavaScript/DOM types (`Promise`, `AbortSignal`, `File`, `HTMLElement`, and utility types) use their standard contracts. Pi model/messages/tools and TypeBox schemas use the exact peer versions declared by the bundled SDK's `package.json`. Supply those peers when typechecking; they are development types, not permission to import private LearnHarness runtime modules.
+Standard JavaScript/DOM types (`Promise`, `AbortSignal`, `File`, `HTMLElement`, and utility types) use their standard contracts. Pi model/messages/tools and TypeBox schemas use the exact peer versions declared by the bundled SDK's `package.json`. Supply those peers when typechecking; they are development types, not permission to import private OrbiTutor runtime modules.
 
 Coverage: **140 public types**, **57 supporting declarations**, **895 declared member signatures/variants**. Generation contains no build timestamps or absolute source paths.

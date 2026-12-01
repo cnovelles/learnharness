@@ -15,7 +15,7 @@ export const AUTHORING_EXAMPLES = ["hello-plugin", "managed-agent", "teaching-ex
 export const AUTHORING_PROJECTS = ["flashcards", "coding-questions", "drawing-pad", "rich-code-blocks", "ui-showcase"];
 const PROJECT_FILES = [".gitignore", "README.md", "LICENSE", "THIRD-PARTY.md", "FSRS-LICENSE.txt", "manifest.json", "package.json", "package-lock.json", "tsconfig.json"];
 const PROJECT_DIRECTORIES = ["src", "scripts", "tests", "licenses"];
-export const AUTHORING_ZIP = "learnharness-plugins.zip";
+export const AUTHORING_ZIP = "orbitutor-plugins.zip";
 
 /** Admit every component below the intended source root before dereferencing it.
  * Final-component checks alone miss linked parent directories. */
@@ -54,7 +54,7 @@ export function createAuthoringZip(entries) {
 	const local = [], central = [], names = new Set();
 	let offset = 0;
 	for (const { name, data } of entries) {
-		if (!name.startsWith("learnharness-plugins/") || name.includes("\\") || name.split("/").some(part => !part || part === "." || part === "..") || names.has(name)) throw Error(`Invalid authoring ZIP path: ${name}`);
+		if (!name.startsWith("orbitutor-plugins/") || name.includes("\\") || name.split("/").some(part => !part || part === "." || part === "..") || names.has(name)) throw Error(`Invalid authoring ZIP path: ${name}`);
 		names.add(name);
 		const filename = Buffer.from(name), bytes = Buffer.from(data);
 		if (filename.length > 65535 || bytes.length >= 0xffffffff || offset >= 0xffffffff) throw Error("Authoring ZIP32 limit exceeded");
@@ -127,9 +127,9 @@ export function buildPluginAuthoring({ root = path.resolve(import.meta.dirname, 
 			for (const dirname of PROJECT_DIRECTORIES) if (fs.lstatSync(path.join(source, dirname), { throwIfNoEntry: false })) copyDirectory(root, path.join(source, dirname), path.join(destination, dirname));
 			for (const filename of ["README.md", "LICENSE", "manifest.json", "package.json", "package-lock.json"]) sourcePath(stage, path.join(destination, filename), "file");
 		}
-		const skill = fs.readFileSync(sourcePath(root, path.join(root, "skills", "learnharness-plugins", "SKILL.md"), "file"), "utf8").replaceAll("../../docs/", "./docs/").replaceAll("../../examples/", "./examples/");
+		const skill = fs.readFileSync(sourcePath(root, path.join(root, "skills", "orbitutor-plugins", "SKILL.md"), "file"), "utf8").replaceAll("../../docs/", "./docs/").replaceAll("../../examples/", "./examples/");
 		fs.writeFileSync(path.join(stage, "SKILL.md"), skill);
-		copyFile(root, path.join(root, "skills", "learnharness-plugins", "README.md"), path.join(stage, "README.md"));
+		copyFile(root, path.join(root, "skills", "orbitutor-plugins", "README.md"), path.join(stage, "README.md"));
 		const types = spawnSync(process.execPath, [sourcePath(root, path.join(root, "scripts", "build-plugin-types.mjs"), "file"), path.join(stage, "types")], { cwd: root, stdio: "inherit" });
 		if (types.error || types.status !== 0) throw Error(`Authoring API declaration emission failed: ${types.error ?? types.status}`);
 		const reference = spawnSync(process.execPath, [sourcePath(root, path.join(root, "scripts", "build-plugin-api-reference.mjs"), "file"), path.join(stage, "types"), path.join(stage, "docs", "plugin-api")], { cwd: root, stdio: "inherit" });
@@ -137,7 +137,7 @@ export function buildPluginAuthoring({ root = path.resolve(import.meta.dirname, 
 		const sdk = JSON.parse(fs.readFileSync(sourcePath(stage, path.join(stage, "types", "package.json"), "file"), "utf8"));
 		const metadata = { appVersion: app.version, pluginApiVersion: 1, sdkVersion: sdk.version };
 		fs.writeFileSync(path.join(stage, "bundle.json"), JSON.stringify(metadata, null, "\t") + "\n");
-		const entries = files(stage).map(entry => ({ ...entry, name: "learnharness-plugins/" + entry.name }));
+		const entries = files(stage).map(entry => ({ ...entry, name: "orbitutor-plugins/" + entry.name }));
 		const archive = createAuthoringZip(entries);
 		fs.rmSync(directory, { recursive: true, force: true }); fs.mkdirSync(directory, { recursive: true });
 		fs.cpSync(stage, directory, { recursive: true });

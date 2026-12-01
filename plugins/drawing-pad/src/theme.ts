@@ -1,4 +1,4 @@
-import type { PluginFrontendContext } from "learnharness-plugin-api";
+import type { PluginFrontendContext } from "orbitutor-plugin-api";
 import { captureBackground } from "./capture.ts";
 import { mountReference } from "./reference.ts";
 import type { Draft } from "./state.ts";

@@ -1,13 +1,13 @@
 # Coding questions
 
-A LearnHarness plugin for **teaching questions and coding practice**, with a syntax-colored
+An OrbiTutor plugin for **teaching questions and coding practice**, with a syntax-colored
 code editor, optional starter code, committed Markdown model solutions, and agent-written
 tests that run automatically on submission. The agent reviews the exact code, separate
 thinking, and recorded test observations. Practice allows repeated attempts; only the
 native **conclude** tool assesses and closes the problem.
 
 **Local code execution is not sandboxed.** Teacher test code and learner code run with
-LearnHarness's user permissions and inherited environment: they can access files,
+OrbiTutor's user permissions and inherited environment: they can access files,
 network, and installed programs. A temporary working directory, timeout, and output
 limits are operational safeguards, not security isolation. Use only with code you trust.
 
@@ -23,7 +23,7 @@ changing the package ID alone does not rename `coding_question` or `coding_probl
 Do not install this build into a Community `plugins/coding-questions/` folder.
 
 
-Requires a matching LearnHarness build with the public native-question grading API
+Requires a matching OrbiTutor build with the public native-question grading API
 (`registerQuestionType` with `gradeAnswer`), `registerQuestionRenderer`, the practice APIs
 `registerProblemType` with `processSubmission` and `registerProblemRenderer`, and
 `ctx.ui.mountBadge`/`ctx.ui.mountMarkdown`. Both registrations are required for this version.
@@ -292,13 +292,13 @@ mkdir -p .sdk
 cp -R ../../types/. .sdk/
 ```
 
-In a LearnHarness source checkout instead, `npm run sdk` generates `.sdk/` using
+In an OrbiTutor source checkout instead, `npm run sdk` generates `.sdk/` using
 `../../scripts/build-plugin-types.mjs`. That command is **checkout-only**; the
 extracted kit does not include the host generator. The SDK is type-only and is never
 imported at runtime.
 
 Set up development dependencies separately, including the SDK's declared
-peer dependencies/types. Neither this source reference nor LearnHarness installs them
+peer dependencies/types. Neither this source reference nor OrbiTutor installs them
 automatically. With dependencies already available, the build-only command is:
 
 ```sh
@@ -345,7 +345,7 @@ Use synthetic data and loopback fixtures, never real learner profiles or paid pr
 
 ## API boundary
 
-Only type-only `learnharness-plugin-api` imports and public registration/UI contracts
+Only type-only `orbitutor-plugin-api` imports and public registration/UI contracts
 are used. Backend execution uses Node built-ins, not private host imports. The public
 `gradeAnswer`/`processSubmission` hooks supply host-owned await/save lifecycles. Optional
 answered/submitted `headerContainer` and `footerContainer` supply bounded mounts beside

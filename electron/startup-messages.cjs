@@ -3,6 +3,9 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 
 const FEED_URL = "https://learnharness.ai/startup-messages.json";
+// Mobile fork (issue 22): the upstream notices are about the upstream builds.
+// OrbiTutor does not fetch them. main.cjs reads this switch.
+const ENABLED = false;
 const MAX_FEED_BYTES = 2 * 1024 * 1024;
 const STARTUP_WINDOW_MS = 3000;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
@@ -170,4 +173,4 @@ function startMessages(win, store, { fetchImpl = globalThis.fetch, windowMs = ST
 	};
 }
 
-module.exports = { dismissalStore, selectMessage, startMessages };
+module.exports = { ENABLED, dismissalStore, selectMessage, startMessages };

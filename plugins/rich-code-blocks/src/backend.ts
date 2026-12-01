@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import type { PluginBackendContext } from "learnharness-plugin-api";
+import type { PluginBackendContext } from "orbitutor-plugin-api";
 import { DEFAULT_SETTINGS, FAMILIES, INSTRUCTIONS, parseChange, parseSettings, type Settings } from "./contract.ts";
 
 export function activate(ctx: PluginBackendContext): () => void {

@@ -98,8 +98,8 @@ it("current Proxy config leaves a valid no-Content-Length multipart document con
 
 const methods = ["POST", "GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
 const secret = "a".repeat(64);
-const capabilityHeader = "x-learnharness-desktop";
-const forbidden = { error: "Desktop API access requires the trusted LearnHarness window." };
+const capabilityHeader = "x-orbitutor-desktop";
+const forbidden = { error: "Desktop API access requires the trusted OrbiTutor window." };
 
 async function withDesktopEnvironment(marker: string | undefined, capability: string | undefined, run: () => Promise<void>) {
 	const beforeMarker = process.env.LH_DESKTOP_SERVER, beforeCapability = process.env.LH_DESKTOP_API_SECRET;

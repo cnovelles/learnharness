@@ -3,7 +3,7 @@ import { it } from "node:test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import type { PluginAction, PluginFrontendContext, PluginNotification, PluginSettingsSchema } from "learnharness-plugin-api";
+import type { PluginAction, PluginFrontendContext, PluginNotification, PluginSettingsSchema } from "orbitutor-plugin-api";
 import type { Capture, Draft, SessionSheet, Sheets } from "../src/state.ts";
 
 const project = fileURLToPath(new URL("../", import.meta.url));

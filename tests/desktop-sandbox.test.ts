@@ -33,42 +33,69 @@ test("parseArgs: each wrong input has a clear message", () => {
 });
 
 test("sandboxPaths: everything is in the temp folder, named for the checkout", () => {
-	const p = sandbox.sandboxPaths("/dev/learnharness-22c", "/tmp");
-	assert.equal(p.dir, "/tmp/learnharness-sandbox/learnharness-22c");
-	assert.equal(p.data, "/tmp/learnharness-sandbox/learnharness-22c/data");
-	assert.equal(p.auth, "/tmp/learnharness-sandbox/learnharness-22c/auth.json");
-	assert.equal(p.electron, "/tmp/learnharness-sandbox/learnharness-22c/electron");
-	assert.equal(p.golden, "/dev/learnharness-22c/tests/fixtures/golden-data");
+	const p = sandbox.sandboxPaths("/dev/orbitutor-22c", "/tmp");
+	assert.equal(p.dir, "/tmp/orbitutor-sandbox/orbitutor-22c");
+	assert.equal(p.data, "/tmp/orbitutor-sandbox/orbitutor-22c/data");
+	assert.equal(p.auth, "/tmp/orbitutor-sandbox/orbitutor-22c/auth.json");
+	assert.equal(p.electron, "/tmp/orbitutor-sandbox/orbitutor-22c/electron");
+	assert.equal(p.golden, "/dev/orbitutor-22c/tests/fixtures/golden-data");
 });
 
-test("realDataDir: the installed app's folder", () => {
-	assert.equal(sandbox.realDataDir("/Users/me"), "/Users/me/Library/Application Support/LearnHarness/data");
+test("realDataDirs: the installed app's folders, under the old and the new name", () => {
+	assert.deepEqual(sandbox.realDataDirs("/Users/me"), [
+		"/Users/me/Library/Application Support/LearnHarness/data", // rebrand-keep
+		"/Users/me/Library/Application Support/OrbiTutor/data",
+	]);
+});
+
+test("report: a change in either real data folder is found", () => {
+	const home = tmp();
+	const [oldDir, newDir] = sandbox.realDataDirs(home);
+	fs.mkdirSync(oldDir!, { recursive: true });
+	fs.writeFileSync(path.join(oldDir!, "settings.json"), "{}");
+	const lines: string[] = [];
+	const out = { log: (l: string) => lines.push(l), error: (l: string) => lines.push(l) };
+	// No change: 0. The new folder does not exist yet, and that is no change.
+	assert.equal(sandbox.report(sandbox.snapshotReal([oldDir!, newDir!]), out), 0);
+	// A file added to the old folder.
+	const snaps = sandbox.snapshotReal([oldDir!, newDir!]);
+	fs.mkdirSync(path.join(oldDir!, "chats"));
+	fs.writeFileSync(path.join(oldDir!, "chats", "a.json"), "1");
+	lines.length = 0;
+	assert.equal(sandbox.report(snaps, out), 3);
+	assert.ok(lines.some((l) => l.includes(`files in ${oldDir} changed`)));
+	assert.ok(lines.some((l) => /added: chats.a\.json/.test(l)));
+	// A file added to the new folder.
+	const snaps2 = sandbox.snapshotReal([oldDir!, newDir!]);
+	fs.mkdirSync(newDir!, { recursive: true });
+	fs.writeFileSync(path.join(newDir!, "settings.json"), "{}");
+	assert.equal(sandbox.report(snaps2, out), 3);
 });
 
 test("guardProblems: a temp folder outside Application Support is safe", () => {
 	const home = tmp();
 	const temp = path.join(home, "tmp");
 	fs.mkdirSync(temp, { recursive: true });
-	assert.deepEqual(sandbox.guardProblems(sandbox.sandboxPaths("/dev/learnharness", temp), home), []);
+	assert.deepEqual(sandbox.guardProblems(sandbox.sandboxPaths("/dev/orbitutor", temp), home), []);
 });
 
 test("guardProblems: a temp folder inside Application Support is refused", () => {
 	const home = tmp();
-	const temp = path.join(home, "Library", "Application Support", "LearnHarness");
+	const temp = path.join(home, "Library", "Application Support", "OrbiTutor");
 	fs.mkdirSync(temp, { recursive: true });
-	const problems = sandbox.guardProblems(sandbox.sandboxPaths("/dev/learnharness", temp), home);
+	const problems = sandbox.guardProblems(sandbox.sandboxPaths("/dev/orbitutor", temp), home);
 	assert.equal(problems.length, 4);
 	assert.match(problems[0] ?? "", /is inside .*Application Support/);
 });
 
 test("guardProblems: a sandbox symbolic link into the real folder is refused", () => {
 	const home = tmp();
-	const real = path.join(home, "Library", "Application Support", "LearnHarness");
+	const real = path.join(home, "Library", "Application Support", "OrbiTutor");
 	const temp = path.join(home, "tmp");
 	fs.mkdirSync(real, { recursive: true });
-	fs.mkdirSync(path.join(temp, "learnharness-sandbox"), { recursive: true });
-	fs.symlinkSync(real, path.join(temp, "learnharness-sandbox", "learnharness"));
-	const problems = sandbox.guardProblems(sandbox.sandboxPaths("/dev/learnharness", temp), home);
+	fs.mkdirSync(path.join(temp, "orbitutor-sandbox"), { recursive: true });
+	fs.symlinkSync(real, path.join(temp, "orbitutor-sandbox", "orbitutor"));
+	const problems = sandbox.guardProblems(sandbox.sandboxPaths("/dev/orbitutor", temp), home);
 	assert.ok(problems.some((p: string) => /is a symbolic link/.test(p)));
 	assert.ok(problems.some((p: string) => /is inside .*Application Support/.test(p)));
 });
@@ -112,7 +139,7 @@ test("pluginsWithoutDeps: lists only plugin folders with no node_modules", () =>
 test("the script: --dry-run shows the paths and starts nothing", () => {
 	const res = spawnSync(process.execPath, [SCRIPT, "--dry-run", "--fresh"], { encoding: "utf8" });
 	assert.equal(res.status, 0, res.stderr);
-	assert.match(res.stdout, /data {6}: .*learnharness-sandbox\/[^/]+\/data \(empty, a new user\)/);
+	assert.match(res.stdout, /data {6}: .*orbitutor-sandbox\/[^/]+\/data \(empty, a new user\)/);
 	assert.match(res.stdout, /keys {6}: hidden/);
 	assert.match(res.stdout, /checked before and after, never opened/);
 });

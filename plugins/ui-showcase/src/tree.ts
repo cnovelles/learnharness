@@ -1,4 +1,4 @@
-import type { PluginTreeProps, PluginTreeRow, PluginUi, PluginUiContent, PluginWidgetHandle } from "learnharness-plugin-api";
+import type { PluginTreeProps, PluginTreeRow, PluginUi, PluginUiContent, PluginWidgetHandle } from "orbitutor-plugin-api";
 import { Scope, button, element, example, note, readout } from "./dom.ts";
 
 /** Synthetic controlled values only; the host owns row presentation and keyboard behavior. */

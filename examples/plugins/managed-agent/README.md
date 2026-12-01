@@ -3,7 +3,7 @@
 Copy this directory into the plugins directory shown in **Settings → Community plugins**,
 keeping the `managed-agent/` folder and its required `dist/manifest.json`. No build is
 needed. Refresh and enable **Managed agent example**. Edit runtime files in `dist/`
-and restart LearnHarness after changing loaded code. Preserve sibling `managed-agent/data/`
+and restart OrbiTutor after changing loaded code. Preserve sibling `managed-agent/data/`
 when replacing `dist/`; never distribute that persistent data or place it in `dist/data/`.
 Open it using its explicit sidebar or graph action. Registration of the view itself does
 not place it anywhere.
@@ -28,7 +28,7 @@ and demonstration notes in `data/notes.jsonl`; the host persists plugin-owned ag
 records separately from learning chats. No core learning data or model defaults are
 written. There are no unrelated configurable settings or automatic runs.
 
-Maintainer check **from a LearnHarness repository checkout with its dependencies
+Maintainer check **from an OrbiTutor repository checkout with its dependencies
 installed** (no provider requests; not a command supplied by the downloaded skill):
 
 ```sh

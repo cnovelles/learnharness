@@ -3,7 +3,7 @@
 import type {
   PluginBackendContext, PluginBadgeProps, PluginButtonColors, PluginButtonColorState, PluginButtonProps, PluginFrontendContext, PluginKnowledgePickerProps, PluginSettingsRow,
   PluginStandardComposerProps, PluginSurfaceProps, PluginSurfaceTarget, PluginTreeProps, PluginUi, PluginWidgetHandle, PluginWidgetOptions,
-} from "learnharness-plugin-api";
+} from "orbitutor-plugin-api";
 import type { mountGallery } from "../src/gallery.ts";
 import type { REQUIRED_UI_METHODS } from "../src/main.ts";
 
