@@ -20,6 +20,7 @@
 		"test:phone-integration": "tsx --test --test-concurrency=1 tests/integration/*.test.ts",
 		"lint": "eslint .",
 		"typecheck": "tsc --noEmit",
+		"rebrand:check": "node scripts/rebrand.mjs --check",
 		"plugins:setup": "node scripts/setup-plugins.mjs",
 		"plugins:build-authoring": "node scripts/build-plugin-authoring.mjs",
 		"plugins:build-core": "node scripts/build-core-plugins.mjs",
