@@ -8,6 +8,8 @@
 
 <p align="center"><strong>An agent harness for learning.</strong></p>
 
+> OrbiTutor is a fork of [LearnHarness](https://github.com/amosblomqvist/learnharness). The download, issue and community links on this page go to LearnHarness. <!-- rebrand-keep -->
+
 <p align="center">
   <a href="https://learnharness.ai">Download</a> ·
   <a href="#how-it-works">How it works</a> ·
