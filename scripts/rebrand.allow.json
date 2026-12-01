@@ -1,0 +1,31 @@
+{
+	"paths": [
+		"LICENSE",
+		"**/LICENSE",
+		"**/LICENSE.*",
+		"scripts/rebrand.mjs",
+		"scripts/rebrand.allow.json",
+		"tests/rebrand.test.ts",
+		"electron/user-data-migration.cjs",
+		"tests/user-data-migration.test.ts"
+	],
+	"keepLine": [
+		"copyright",
+		"©",
+		"\\(c\\) \\d{4}",
+		"rebrand-keep",
+		"__learnharness_custom_provider_binding"
+	],
+	"protect": [
+		"github\\.com\\\\?/amosblomqvist\\\\?/learnharness[\\w.-]*",
+		"api\\.github\\.com\\\\?/repos\\\\?/amosblomqvist\\\\?/learnharness[\\w.-]*",
+		"amosblomqvist\\\\?/learnharness[\\w.-]*",
+		"github\\.com\\\\?/hrdkj\\\\?/learnharness[\\w.-]*",
+		"hrdkj\\\\?/learnharness[\\w.-]*",
+		"learnharness\\\\?\\.ai",
+		"cnovelles\\\\?/learnharness[\\w.-]*",
+		"learnharness-mobile",
+		"namespace\"?(?:[:,]| ===) (?:name: )?\"learnharness\"",
+		"\\brepo[:,] \"?learnharness\"?(?![\\w.-])"
+	]
+}
