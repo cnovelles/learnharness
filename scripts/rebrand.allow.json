@@ -25,7 +25,7 @@
 		"learnharness\\\\?\\.ai",
 		"cnovelles\\\\?/learnharness[\\w.-]*",
 		"learnharness-mobile",
-		"namespace\"?[:,] (?:name: )?\"learnharness\"",
+		"namespace\"?(?:[:,]| ===) (?:name: )?\"learnharness\"",
 		"\\brepo[:,] \"?learnharness\"?(?![\\w.-])"
 	]
 }

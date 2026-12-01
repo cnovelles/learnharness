@@ -87,6 +87,7 @@ it("keeps the names that are stored or that name a real repo", () => {
 	assert.equal(renameLine("    repo: learnharness", allow), "    repo: learnharness");
 	assert.equal(renameLine('assert.equal(config.publish[0].repo, "learnharness");', allow), 'assert.equal(config.publish[0].repo, "learnharness");');
 	assert.equal(renameLine('assert.equal(call.namespace, "learnharness");', allow), 'assert.equal(call.namespace, "learnharness");');
+	assert.equal(renameLine('item.namespace === "learnharness"', allow), 'item.namespace === "learnharness"');
 	assert.equal(renameLine("    repo: learnharness-web", allow), "    repo: orbitutor-web");
 	assert.equal(
 		renameLine("LearnHarness: see learnharness-mobile docs/PRD.md and https://github.com/cnovelles/learnharness-mobile", allow),
