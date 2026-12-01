@@ -14,8 +14,7 @@
 		"©",
 		"\\(c\\) \\d{4}",
 		"rebrand-keep",
-		"__learnharness_custom_provider_binding",
-		"^\\s*repo: learnharness\\s*$"
+		"__learnharness_custom_provider_binding"
 	],
 	"protect": [
 		"github\\.com\\\\?/amosblomqvist\\\\?/learnharness[\\w.-]*",
@@ -26,7 +25,7 @@
 		"learnharness\\\\?\\.ai",
 		"cnovelles\\\\?/learnharness[\\w.-]*",
 		"learnharness-mobile",
-		"\"namespace\", name: \"learnharness\"",
-		"namespace: \"learnharness\""
+		"namespace\"?[:,] (?:name: )?\"learnharness\"",
+		"\\brepo[:,] \"?learnharness\"?(?![\\w.-])"
 	]
 }
