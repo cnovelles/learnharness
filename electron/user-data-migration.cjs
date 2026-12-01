@@ -21,7 +21,6 @@
  * scripts/rebrand.mjs does not rename them.
  */
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 
 const OLD_NAME = "LearnHarness"; // rebrand-keep
@@ -45,8 +44,39 @@ const skipped = (name) => SKIP.has(name) || name.startsWith("Singleton");
 
 const RUNNING_MESSAGE =
 	"Quit LearnHarness, and then open OrbiTutor again. On its first start, OrbiTutor copies your LearnHarness data. It cannot copy the data while LearnHarness is open."; // rebrand-keep
-const FAILED_MESSAGE =
-	"OrbiTutor could not copy your LearnHarness data. Your LearnHarness data did not change. Open OrbiTutor again to try again."; // rebrand-keep
+const FAILED_TITLE = "OrbiTutor could not copy your LearnHarness data."; // rebrand-keep
+const failedDetail = (reason, logFile) =>
+	[
+		"Your LearnHarness data did not change.", // rebrand-keep
+		"",
+		`Reason: ${reason}`,
+		`Log: ${logFile}`,
+		"",
+		"Quit: OrbiTutor tries the copy again on the next start.",
+		"Start without your LearnHarness data: OrbiTutor starts empty and does not try the copy again. Your LearnHarness data stays in its folder.", // rebrand-keep
+	].join("\n");
+
+/** The copy log: a sibling file of userData, never in the old folder. */
+const copyLogFile = (userData) => `${userData}-copy.log`;
+
+/** A short reason for the user: the error code and the file, relative to the old folder. */
+function describeError(error, oldDir) {
+	const code = error?.code ?? error?.name ?? "Error";
+	const file = typeof error?.path === "string" ? path.relative(oldDir, error.path) || error.path : "";
+	return file ? `${code} on ${file}` : `${code}: ${error?.message ?? String(error)}`;
+}
+
+function failed(userData, oldDir, error, now) {
+	const reason = describeError(error, oldDir);
+	const logFile = copyLogFile(userData);
+	try {
+		fs.appendFileSync(logFile, `[${now().toISOString()}] copy from ${oldDir} failed: ${reason}\n${error?.stack ?? error}\n`, { mode: 0o600 });
+	} catch {
+		/* Best effort: the dialog shows the reason. */
+	}
+	const detail = failedDetail(reason, logFile);
+	return { status: "failed", title: FAILED_TITLE, detail, message: `${FAILED_TITLE}\n${detail}`, reason, logFile, error };
+}
 
 /** The old folder for this userData folder, or null when it has none. */
 function legacyUserDataDir(userData) {
@@ -56,10 +86,12 @@ function legacyUserDataDir(userData) {
 }
 
 /**
- * True when the folder's Chromium SingletonLock names a live process on this
- * host. The lock is a symlink to "<host>-<pid>".
+ * True when the folder's Chromium SingletonLock names a live process. The
+ * lock is a symlink to "<host>-<pid>". The host is not compared: a Mac
+ * without a fixed HostName can change its network name while the old app
+ * runs. A live pid thus blocks the copy, whatever the host (fail safe).
  */
-function lockHeldByLiveProcess(dir, { hostname = os.hostname(), isAlive = processAlive } = {}) {
+function lockHeldByLiveProcess(dir, { isAlive = processAlive } = {}) {
 	let target;
 	try {
 		target = fs.readlinkSync(path.join(dir, "SingletonLock"));
@@ -67,10 +99,8 @@ function lockHeldByLiveProcess(dir, { hostname = os.hostname(), isAlive = proces
 		return false; // No lock: the app is not open.
 	}
 	const cut = target.lastIndexOf("-");
-	const host = target.slice(0, cut);
 	const pid = Number(target.slice(cut + 1));
 	if (cut < 0 || !Number.isInteger(pid) || pid <= 0) return false;
-	if (host !== hostname) return false;
 	return isAlive(pid);
 }
 
@@ -113,7 +143,8 @@ const isEmptyDir = (dir) => fs.readdirSync(dir).length === 0;
  *   - "no-old-data": the old folder has no data/; a normal first start.
  *   - "old-app-running": the old app is open; `message` tells the user.
  *   - "copied": the copy is done; `files`, `bytes`, `from`.
- *   - "failed": `message` for the user, `error` for the log.
+ *   - "failed": `title` and `detail` for the dialog (`message` = both),
+ *     `reason`, `logFile` (a sibling file of userData) and `error`.
  */
 function migrateUserData({ userData, now = () => new Date(), lockCheck = lockHeldByLiveProcess } = {}) {
 	const oldDir = legacyUserDataDir(userData);
@@ -126,7 +157,7 @@ function migrateUserData({ userData, now = () => new Date(), lockCheck = lockHel
 	const temp = `${userData}.migrating-${process.pid}`;
 	// Guard: the temporary folder is never the old folder or inside it.
 	if (path.resolve(temp) === path.resolve(oldDir) || path.resolve(temp).startsWith(path.resolve(oldDir) + path.sep)) {
-		return { status: "failed", message: FAILED_MESSAGE, error: new Error("temporary folder overlaps the old folder") };
+		return failed(userData, oldDir, new Error("temporary folder overlaps the old folder"), now);
 	}
 	try {
 		fs.rmSync(temp, { recursive: true, force: true });
@@ -148,6 +179,11 @@ function migrateUserData({ userData, now = () => new Date(), lockCheck = lockHel
 			`${JSON.stringify({ from: oldDir, at: now().toISOString(), files: source.files, bytes: source.bytes }, null, 2)}\n`,
 			{ mode: 0o600 },
 		);
+		// Two starts at the same moment: the first one to finish wins.
+		if (fs.existsSync(path.join(userData, MARKER))) {
+			fs.rmSync(temp, { recursive: true, force: true });
+			return { status: "already" };
+		}
 		if (fs.existsSync(userData)) {
 			// Electron can make an empty userData folder before this runs.
 			// Keep anything else under a new name; never delete it.
@@ -162,8 +198,22 @@ function migrateUserData({ userData, now = () => new Date(), lockCheck = lockHel
 		} catch {
 			/* The error below is the one to report. */
 		}
-		return { status: "failed", message: FAILED_MESSAGE, error };
+		return failed(userData, oldDir, error, now);
 	}
 }
 
-module.exports = { migrateUserData, legacyUserDataDir, lockHeldByLiveProcess, measure, MARKER, OLD_NAME, NEW_NAME };
+/**
+ * The user chose "Start without your LearnHarness data" after a failed copy. // rebrand-keep
+ * Write the marker with skipped: true, so that the next start does not try
+ * the copy again. The old folder does not change.
+ */
+function skipMigration({ userData, reason, now = () => new Date() }) {
+	fs.mkdirSync(userData, { recursive: true });
+	fs.writeFileSync(
+		path.join(userData, MARKER),
+		`${JSON.stringify({ skipped: true, from: legacyUserDataDir(userData), at: now().toISOString(), reason }, null, 2)}\n`,
+		{ mode: 0o600 },
+	);
+}
+
+module.exports = { migrateUserData, skipMigration, legacyUserDataDir, lockHeldByLiveProcess, copyLogFile, measure, MARKER, OLD_NAME, NEW_NAME };

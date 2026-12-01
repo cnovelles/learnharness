@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 import { afterEach, beforeEach, it } from "node:test";
 
 const require = createRequire(import.meta.url);
-const { migrateUserData, legacyUserDataDir, lockHeldByLiveProcess, MARKER } = require("../electron/user-data-migration.cjs");
+const { migrateUserData, skipMigration, legacyUserDataDir, lockHeldByLiveProcess, copyLogFile, MARKER } = require("../electron/user-data-migration.cjs");
 
 let root = "";
 beforeEach(() => {
@@ -135,16 +135,27 @@ it("does not copy while the old app is open", () => {
 	assert.deepEqual(snapshot(OLD()), before);
 });
 
-it("reads the old app's lock: live process on this host only", () => {
+it("reads the old app's lock: a live pid blocks the copy", () => {
 	const dir = makeOld();
 	const alive = (pid: number) => pid === 999999;
 	assert.equal(lockHeldByLiveProcess(dir, { isAlive: alive }), true);
 	assert.equal(lockHeldByLiveProcess(dir, { isAlive: () => false }), false, "a stale lock");
-	assert.equal(lockHeldByLiveProcess(dir, { isAlive: alive, hostname: "another-mac" }), false, "a lock from another host");
 	fs.unlinkSync(path.join(dir, "SingletonLock"));
 	assert.equal(lockHeldByLiveProcess(dir, { isAlive: alive }), false, "no lock");
 	fs.symlinkSync(`${os.hostname()}-${process.pid}`, path.join(dir, "SingletonLock"));
 	assert.equal(lockHeldByLiveProcess(dir), true, "this test process is alive");
+});
+
+it("blocks the copy when the lock names another host and a live pid", () => {
+	// A Mac without a fixed HostName can change its network name while the old app runs.
+	const dir = makeOld();
+	fs.unlinkSync(path.join(dir, "SingletonLock"));
+	fs.symlinkSync(`another-name.local-${process.pid}`, path.join(dir, "SingletonLock"));
+	assert.equal(lockHeldByLiveProcess(dir), true);
+	const before = snapshot(OLD());
+	assert.equal(migrateUserData({ userData: NEW() }).status, "old-app-running");
+	assert.equal(fs.existsSync(NEW()), false);
+	assert.deepEqual(snapshot(OLD()), before);
 });
 
 it("leaves no half folder when the copy fails, and the old folder stays the same", () => {
@@ -159,14 +170,62 @@ it("leaves no half folder when the copy fails, and the old folder stays the same
 		assert.equal(result.status, "failed");
 		assert.match(result.message, /Your LearnHarness data did not change\./); // rebrand-keep
 		assert.ok(result.error instanceof Error);
+		// The reason names the error and the file; the log is a sibling file.
+		assert.equal(result.reason, `EACCES on ${path.join("data", "chats", "chat_a.json")}`);
+		assert.match(result.detail, /Reason: EACCES on data.chats.chat_a\.json/);
+		assert.equal(result.logFile, copyLogFile(NEW()));
+		assert.match(result.detail, new RegExp(`Log: ${result.logFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+		assert.match(fs.readFileSync(result.logFile, "utf8"), /failed: EACCES on data.chats.chat_a\.json/);
 		assert.equal(fs.existsSync(NEW()), false);
-		assert.deepEqual(siblings(), ["LearnHarness"]); // rebrand-keep
+		assert.deepEqual(siblings(), ["LearnHarness", "OrbiTutor-copy.log"]); // rebrand-keep
 	} finally {
 		fs.chmodSync(locked, mode);
 	}
 	assert.deepEqual(snapshot(OLD()), before);
 	// The next start tries again and succeeds.
 	assert.equal(migrateUserData({ userData: NEW(), lockCheck: noLock }).status, "copied");
+});
+
+it("the way out of a failure that repeats: start without the old data, and never copy again", () => {
+	makeOld();
+	const locked = path.join(OLD(), "data", "chats", "chat_a.json");
+	const mode = fs.statSync(locked).mode & 0o777;
+	const before = snapshot(OLD());
+	fs.chmodSync(locked, 0o000);
+	try {
+		const first = migrateUserData({ userData: NEW(), lockCheck: noLock });
+		assert.equal(first.status, "failed");
+		assert.equal(migrateUserData({ userData: NEW(), lockCheck: noLock }).status, "failed", "the same failure on the next start");
+		skipMigration({ userData: NEW(), reason: first.reason, now: () => new Date("2026-12-01T10:00:00Z") });
+		const marker = JSON.parse(fs.readFileSync(path.join(NEW(), MARKER), "utf8"));
+		assert.deepEqual(marker, { skipped: true, from: OLD(), at: "2026-12-01T10:00:00.000Z", reason: first.reason });
+		assert.equal(migrateUserData({ userData: NEW(), lockCheck: noLock }).status, "already");
+		assert.deepEqual(fs.readdirSync(NEW()), [MARKER]);
+	} finally {
+		fs.chmodSync(locked, mode);
+	}
+	assert.deepEqual(snapshot(OLD()), before);
+});
+
+it("two starts at the same moment: the second copy sees the marker and stops", () => {
+	makeOld();
+	// The other start finishes its copy while this one copies.
+	let other = false;
+	const result = migrateUserData({
+		userData: NEW(),
+		lockCheck: () => false,
+		now: () => {
+			if (!other) {
+				other = true;
+				write(path.join(NEW(), MARKER), "{}");
+				write(path.join(NEW(), "data", "settings.json"), '{"other":true}');
+			}
+			return new Date(0);
+		},
+	});
+	assert.equal(result.status, "already");
+	assert.equal(fs.readFileSync(path.join(NEW(), "data", "settings.json"), "utf8"), '{"other":true}');
+	assert.deepEqual(siblings(), ["LearnHarness", "OrbiTutor"]); // rebrand-keep
 });
 
 it("replaces an empty new folder and keeps a non-empty one under a new name", () => {
