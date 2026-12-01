@@ -33,6 +33,7 @@ const { attachSubscriptionChild, subscriptionControl } = require("./subscription
 const { desktopAPIHeaders } = require("./desktop-api.cjs");
 const { openWebSubscriptionBrowser } = require("./web-subscription-browser.cjs");
 const { createPhoneAccess } = require("./phone-access-window.cjs");
+const { migrateUserData } = require("./user-data-migration.cjs");
 const { randomBytes } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -135,10 +136,25 @@ if (process.argv.includes("--browser-service")) {
 		app.setPath("userData", `${app.getPath("userData")}-dev`);
 	}
 
+	// Mobile fork, issue 22 phase E: the first OrbiTutor start COPIES the old
+	// app's userData folder (never moves it). It must run before the lock
+	// check, because the lock is the first write to userData. Until the
+	// rename, the name has no old folder and this does nothing.
+	const migration = migrateUserData({ userData: app.getPath("userData") });
+	if (migration.status === "copied") {
+		console.log(`[user-data] copied ${migration.files} files (${migration.bytes} bytes) from ${migration.from}`);
+	} else if (migration.status === "failed") {
+		console.error("[user-data] copy failed:", migration.error);
+	}
+	const migrationBlocked = migration.status === "old-app-running" || migration.status === "failed";
+
 	// The whole normal boot — lock included — lives in this else: a helper is
 	// a SECOND instance of this very binary on purpose (the running app owns
 	// the lock), so it must never reach this check.
-	if (!app.requestSingleInstanceLock()) {
+	if (migrationBlocked) {
+		dialog.showErrorBox(PRODUCT_NAME, migration.message);
+		app.exit(1);
+	} else if (!app.requestSingleInstanceLock()) {
 		app.quit();
 	} else {
 		app.on("second-instance", () => {
