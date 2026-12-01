@@ -18,11 +18,12 @@
 //   - Electron's own userData under <sandbox>/electron (not
 //     ~/Library/Application Support/OrbiTutor or OrbiTutor-dev).
 //
-// Guards for the real data (the installed app's folder):
+// Guards for the real data (the folders of the installed app, under the old
+// and the new name):
 //   - It stops if a sandbox path is inside ~/Library/Application Support,
 //     or if the sandbox folder is a symbolic link.
 //   - It records the name, size and change time of each file in the real
-//     data folder before the start (no file is opened), and compares them
+//     data folders before the start (no file is opened), and compares them
 //     after the window closes. A change is printed. The installed app, if it
 //     runs at the same time, can also cause a change.
 import { spawn } from "node:child_process";
@@ -68,9 +69,17 @@ export function sandboxPaths(root, tmp) {
 	};
 }
 
-/** The installed app's data folder (read only: names, sizes and times). */
-export function realDataDir(home) {
-	return path.join(home, "Library", "Application Support", "OrbiTutor", "data");
+/** The app names of the real data folders. The first OrbiTutor start copies the LearnHarness folder (issue 22). */ // rebrand-keep
+export const REAL_APP_NAMES = ["LearnHarness", "OrbiTutor"]; // rebrand-keep
+
+/** The installed app's data folders (read only: names, sizes and times). */
+export function realDataDirs(home) {
+	return REAL_APP_NAMES.map((name) => path.join(home, "Library", "Application Support", name, "data"));
+}
+
+/** The fingerprint of each real data folder, before the run. */
+export function snapshotReal(dirs) {
+	return dirs.map((dir) => ({ dir, before: fingerprint(dir) }));
 }
 
 /** True when `p` is `parent` or inside it. */
@@ -182,17 +191,26 @@ function prepareData(paths, opts) {
 	}
 }
 
-function report(before, realDir) {
-	const diff = compareFingerprints(before, fingerprint(realDir));
-	if (diff.same) {
-		console.log(`Real data check: no change in ${realDir} (${before.size} files).`);
-		return 0;
+/**
+ * Compare each real data folder with its snapshot. Returns 3 if one changed, else 0.
+ * @param {{ dir: string, before: Map<string, string> }[]} snapshots
+ * @param {{ log: (line: string) => void, error: (line: string) => void }} [out]
+ */
+export function report(snapshots, out = console) {
+	let code = 0;
+	for (const { dir, before } of snapshots) {
+		const diff = compareFingerprints(before, fingerprint(dir));
+		if (diff.same) {
+			out.log(`Real data check: no change in ${dir} (${before.size} files).`);
+			continue;
+		}
+		code = 3;
+		out.error(`WARNING: files in ${dir} changed during the sandbox run.`);
+		out.error("If the installed app was open, it can be the cause. Check before you continue.");
+		for (const [label, list] of [["changed", diff.changed], ["added", diff.added], ["removed", diff.removed]])
+			for (const f of list) out.error(`  ${label}: ${f}`);
 	}
-	console.error(`WARNING: files in ${realDir} changed during the sandbox run.`);
-	console.error("If the installed OrbiTutor app was open, it can be the cause. Check before you continue.");
-	for (const [label, list] of [["changed", diff.changed], ["added", diff.added], ["removed", diff.removed]])
-		for (const f of list) console.error(`  ${label}: ${f}`);
-	return 3;
+	return code;
 }
 
 async function main() {
@@ -205,7 +223,7 @@ async function main() {
 	}
 	const home = os.homedir();
 	const paths = sandboxPaths(ROOT, os.tmpdir());
-	const realDir = realDataDir(home);
+	const realDirs = realDataDirs(home);
 	const problems = guardProblems(paths, home);
 	if (problems.length) {
 		for (const p of problems) console.error(`Refused: ${p}`);
@@ -216,7 +234,7 @@ async function main() {
 	console.log(`  data      : ${paths.data} (${opts.fresh ? "empty, a new user" : "golden data copy"}${opts.keep ? ", kept" : ""})`);
 	console.log(`  keys      : hidden (LH_IGNORE_ENV_KEYS=1), auth file ${paths.auth}`);
 	console.log(`  Electron  : userData under ${paths.electron}`);
-	console.log(`  real data : ${realDir} (checked before and after, never opened)`);
+	for (const dir of realDirs) console.log(`  real data : ${dir} (checked before and after, never opened)`);
 	console.log("─────────────────────────────────────────────────────────");
 	if (opts.dryRun) return;
 
@@ -240,7 +258,7 @@ async function main() {
 		console.error(err.message);
 		process.exit(1);
 	}
-	const before = fingerprint(realDir);
+	const before = snapshotReal(realDirs);
 	const env = {
 		...process.env,
 		PORT: String(opts.port),
@@ -260,13 +278,13 @@ async function main() {
 	};
 	process.on("SIGINT", () => {
 		stopServer();
-		process.exit(report(before, realDir));
+		process.exit(report(before));
 	});
 	console.log(`Waiting for ${url} …`);
 	if (!(await waitForServer(url, server, 180_000))) {
 		console.error(`The dev server did not start on ${url}. Read its output above.`);
 		stopServer();
-		process.exit(report(before, realDir) || 1);
+		process.exit(report(before) || 1);
 	}
 	const shell = spawn(electronBin, [".", `--user-data-dir=${paths.electron}`], {
 		cwd: ROOT,
@@ -275,7 +293,7 @@ async function main() {
 	});
 	shell.on("exit", () => {
 		stopServer();
-		process.exit(report(before, realDir));
+		process.exit(report(before));
 	});
 }
 

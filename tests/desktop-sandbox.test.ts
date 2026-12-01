@@ -41,8 +41,35 @@ test("sandboxPaths: everything is in the temp folder, named for the checkout", (
 	assert.equal(p.golden, "/dev/orbitutor-22c/tests/fixtures/golden-data");
 });
 
-test("realDataDir: the installed app's folder", () => {
-	assert.equal(sandbox.realDataDir("/Users/me"), "/Users/me/Library/Application Support/OrbiTutor/data");
+test("realDataDirs: the installed app's folders, under the old and the new name", () => {
+	assert.deepEqual(sandbox.realDataDirs("/Users/me"), [
+		"/Users/me/Library/Application Support/LearnHarness/data", // rebrand-keep
+		"/Users/me/Library/Application Support/OrbiTutor/data",
+	]);
+});
+
+test("report: a change in either real data folder is found", () => {
+	const home = tmp();
+	const [oldDir, newDir] = sandbox.realDataDirs(home);
+	fs.mkdirSync(oldDir!, { recursive: true });
+	fs.writeFileSync(path.join(oldDir!, "settings.json"), "{}");
+	const lines: string[] = [];
+	const out = { log: (l: string) => lines.push(l), error: (l: string) => lines.push(l) };
+	// No change: 0. The new folder does not exist yet, and that is no change.
+	assert.equal(sandbox.report(sandbox.snapshotReal([oldDir!, newDir!]), out), 0);
+	// A file added to the old folder.
+	const snaps = sandbox.snapshotReal([oldDir!, newDir!]);
+	fs.mkdirSync(path.join(oldDir!, "chats"));
+	fs.writeFileSync(path.join(oldDir!, "chats", "a.json"), "1");
+	lines.length = 0;
+	assert.equal(sandbox.report(snaps, out), 3);
+	assert.ok(lines.some((l) => l.includes(`files in ${oldDir} changed`)));
+	assert.ok(lines.some((l) => /added: chats.a\.json/.test(l)));
+	// A file added to the new folder.
+	const snaps2 = sandbox.snapshotReal([oldDir!, newDir!]);
+	fs.mkdirSync(newDir!, { recursive: true });
+	fs.writeFileSync(path.join(newDir!, "settings.json"), "{}");
+	assert.equal(sandbox.report(snaps2, out), 3);
 });
 
 test("guardProblems: a temp folder outside Application Support is safe", () => {
