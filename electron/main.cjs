@@ -902,8 +902,8 @@ async function main() {
 			trustedSender(event, new URL(url).origin, BrowserWindow);
 		let messages;
 		if (app.isPackaged && !devUrl) {
-			const { dismissalStore, startMessages } = require("./startup-messages.cjs");
-			messages = startMessages(firstWindow, dismissalStore(app.getPath("userData")));
+			const { ENABLED, dismissalStore, startMessages } = require("./startup-messages.cjs");
+			if (ENABLED) messages = startMessages(firstWindow, dismissalStore(app.getPath("userData")));
 		}
 		ipcMain.handle("lh:startup-message:take", event => messages && fromFirstWindow(event) ? messages.take() : null);
 		ipcMain.handle("lh:startup-message:dismiss", (event, id) => !!messages && fromFirstWindow(event) && messages.dismiss(id));
