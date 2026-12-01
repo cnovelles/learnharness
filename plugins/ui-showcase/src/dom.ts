@@ -1,4 +1,4 @@
-import type { PluginButtonProps, PluginUi, PluginWidgetHandle } from "learnharness-plugin-api";
+import type { PluginButtonProps, PluginUi, PluginWidgetHandle } from "orbitutor-plugin-api";
 
 /** A mount-local lifetime, including promises awaiting manual completion. */
 export class Scope {

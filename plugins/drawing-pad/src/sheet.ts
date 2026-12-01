@@ -1,4 +1,4 @@
-import type { PluginButtonProps, PluginFrontendContext, PluginSessionViewInput, PluginWidgetHandle } from "learnharness-plugin-api";
+import type { PluginButtonProps, PluginFrontendContext, PluginSessionViewInput, PluginWidgetHandle } from "orbitutor-plugin-api";
 import { captureBackground } from "./capture.ts";
 import { frame } from "./abort.ts";
 import { PEN, ERASER, HAND, UNDO } from "./icons.ts";

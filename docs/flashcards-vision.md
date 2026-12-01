@@ -2,15 +2,15 @@
 
 **Status:** Native-first implementation authorized by the human. Keep v1 simple: one self-contained plugin package/local store, generation, library, and spaced review. No Anki integration. The plugin is also a reference consumer for improving the still-evolving host API: report awkward, hacky or disproportionate integration work rather than building a workaround.
 
-## Why this belongs in LearnHarness
+## Why this belongs in OrbiTutor
 
-LearnHarness aims to maximize real, usable understanding per unit of mental effort. The point is not to remove the learner's struggle with the material, but to remove the logistics around it.
+OrbiTutor aims to maximize real, usable understanding per unit of mental effort. The point is not to remove the learner's struggle with the material, but to remove the logistics around it.
 
 Teaching and recall solve different problems. A learner can follow a lesson, understand its reasoning, and still fail to bring the relevant fact to mind later. That does not make the understanding fake. Understanding a proposition and having it available in the situations where it is useful are different achievements.
 
 Recall operates on cues: features of a situation that bring something to mind. Teaching initially gives a proposition a narrow set of cues, closely tied to the lesson. Practice broadens and strengthens that set.
 
-Flashcards provide a deliberately small part of that solidifying process: native, spaced fact recall drawn from the propositions already represented in LearnHarness. They do not replace teaching, reasoning practice, or the existing adaptive practice sessions. Nor does remembering an answer demonstrate that the learner understands the reasoning beneath it.
+Flashcards provide a deliberately small part of that solidifying process: native, spaced fact recall drawn from the propositions already represented in OrbiTutor. They do not replace teaching, reasoning practice, or the existing adaptive practice sessions. Nor does remembering an answer demonstrate that the learner understands the reasoning beneath it.
 
 The native experience is the product. Anki export/import is deferred entirely; none belongs in version one.
 
@@ -62,7 +62,7 @@ The learner can edit and delete generated cards in the library. Generation does 
 
 The plugin is named **Flashcards**, with plugin ID `flashcards`.
 
-Being an official plugin does not make its dependencies application-wide. Third-party feature dependencies belong in the plugin's own package manifest and lockfile and are bundled with its distribution, not added to LearnHarness's root dependencies or installed into the app at runtime. Host runtime capabilities and supported public APIs remain the boundary.
+Being an official plugin does not make its dependencies application-wide. Third-party feature dependencies belong in the plugin's own package manifest and lockfile and are bundled with its distribution, not added to OrbiTutor's root dependencies or installed into the app at runtime. Host runtime capabilities and supported public APIs remain the boundary.
 
 ## Generation is explicit, contextual, and additive
 
@@ -78,7 +78,7 @@ First generation assigns a proposition to its birth-source deck. Repeated genera
 
 Repeated generation preserves manual edits, existing cards, review history, and the proposition's schedule. It adds useful missing cards rather than replacing what is already there. The exact creation timing of initially needed source decks, including zero-card results and failed chunks, remains an implementation-plan decision.
 
-Generation follows LearnHarness's current **cheap model slot** unless the learner has explicitly configured a plugin-specific model/thinking override. Clearing the override returns to following the slot. The slot is resolved when generation starts, not copied permanently into plugin settings. An unavailable or unconfigured model produces an explicit error, not a silent fallback.
+Generation follows OrbiTutor's current **cheap model slot** unless the learner has explicitly configured a plugin-specific model/thinking override. Clearing the override returns to following the slot. The slot is resolved when generation starts, not copied permanently into plugin settings. An unavailable or unconfigured model produces an explicit error, not a silent fallback.
 
 The worker must be able to repair an invalid submission in the same conversation. A failed output validation is feedback for correction, not a reason to discard the context and start over. Runs are bounded, and failure to produce an accepted result must not be presented as successful generation.
 
@@ -102,9 +102,9 @@ The interaction is intentionally familiar and simple:
 2. Reveal the answer.
 3. Self-rate with **Again**, **Hard**, **Good**, or **Easy**.
 
-There is no thinking field, typed answer requirement, or agent evaluation in this first version. This is a deliberate narrower interaction than LearnHarness's teaching and adaptive practice sessions.
+There is no thinking field, typed answer requirement, or agent evaluation in this first version. This is a deliberate narrower interaction than OrbiTutor's teaching and adaptive practice sessions.
 
-New introductions are paced by an adjustable **per-deck** daily limit, initially **20 previously unreviewed propositions per deck per day**. This supersedes the earlier plugin-wide introduction limit. Due reviews are uncapped, including learning/relearning repetitions. The introduction count is per proposition, not per cue or presentation; it does not limit card generation, library browsing, or learning elsewhere in LearnHarness. A shared proposition is introduced only once globally, and that first introduction counts against **every deck containing it**, regardless of which deck was used for the review. It does not become new again when encountered through another deck. Only the deck being studied controls admission of a new proposition. A full or zero allowance in another containing deck does not block that introduction, but the introduction still counts there; a deck's count may therefore exceed its limit because of reviews through other decks.
+New introductions are paced by an adjustable **per-deck** daily limit, initially **20 previously unreviewed propositions per deck per day**. This supersedes the earlier plugin-wide introduction limit. Due reviews are uncapped, including learning/relearning repetitions. The introduction count is per proposition, not per cue or presentation; it does not limit card generation, library browsing, or learning elsewhere in OrbiTutor. A shared proposition is introduced only once globally, and that first introduction counts against **every deck containing it**, regardless of which deck was used for the review. It does not become new again when encountered through another deck. Only the deck being studied controls admission of a new proposition. A full or zero allowance in another containing deck does not block that introduction, but the introduction still counts there; a deck's count may therefore exceed its limit because of reviews through other decks.
 
 Normal review handles existing obligations before new introductions: ready learning/relearning steps first, then due reviews, then new propositions up to the applicable deck limit. A large overdue backlog therefore takes priority over new material.
 
@@ -140,7 +140,7 @@ Learning and relearning repetitions keep the same cue until the proposition retu
 
 ## Keep knowledge and learner evidence separate
 
-LearnHarness's graph is an objective representation of propositions and their reasoning relationships. Presence in that graph is not evidence that the learner can recall a proposition, or that they have mastered it.
+OrbiTutor's graph is an objective representation of propositions and their reasoning relationships. Presence in that graph is not evidence that the learner can recall a proposition, or that they have mastered it.
 
 The plugin reads that knowledge and owns its cards, scheduling state, and review history separately. It does not write mastery values, learner difficulty, or review results into the core graph. Creating a card does not create evidence of learning.
 
@@ -154,7 +154,7 @@ The human removed all Anki integration from v1. There is no export/import UI, pa
 
 ## What this first version should make possible
 
-The learner can select knowledge they care about, generate genuinely different fact-retrieval cues without managing prompts, and maintain those cues in a familiar hierarchy. They can return for a straightforward spaced-review session without a model call at every answer. Their work remains native to LearnHarness, without an integration dependency on another application.
+The learner can select knowledge they care about, generate genuinely different fact-retrieval cues without managing prompts, and maintain those cues in a familiar hierarchy. They can return for a straightforward spaced-review session without a model call at every answer. Their work remains native to OrbiTutor, without an integration dependency on another application.
 
 The success criterion is useful availability of known facts—not card count, duplicated paraphrases, or a mastery label inferred from the graph. The plugin should spend the learner's effort on attempted recall and keep everything around that interaction as bare-bones as possible.
 

@@ -71,7 +71,7 @@ function fixture({ packaged = true, updaterMissing = false, forkUpdates = true }
 	}
 	const app = Object.assign(new EventEmitter(), {
 		isPackaged: packaged,
-		name: "LearnHarness",
+		name: "OrbiTutor",
 		getVersion: () => "0.0.0-test", // mobile fork: phone access reads it at startup
 		setName() {},
 		getPath: () => userData,

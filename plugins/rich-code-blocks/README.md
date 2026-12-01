@@ -1,6 +1,6 @@
 # Rich code blocks
 
-An optional Core LearnHarness plugin using only the public plugin API.
+An optional Core OrbiTutor plugin using only the public plugin API.
 It turns higher-level notation into **static SVG**:
 
 | Initially-off setting | Fence | Content |
@@ -70,7 +70,7 @@ mkdir -p .sdk
 cp -R ../../types/. .sdk/
 ```
 
-In a matching LearnHarness source checkout instead, `npm run sdk` generates `.sdk/`
+In a matching OrbiTutor source checkout instead, `npm run sdk` generates `.sdk/`
 using `../../scripts/build-plugin-types.mjs`. That command is **checkout-only** and
 does not work in the extracted kit. Imports from the SDK are type-only; runtime
 code does not import host implementation modules.
@@ -264,7 +264,7 @@ actual libraries, SVG admission, timeout/cancellation, font sizing, live/cached 
 changes, authored colors and rasterized mask alpha. A development-only KaTeX dependency
 supplies reference math; its code/fonts are not shipped in the plugin build.
 
-The fixture mocks the host; it does not start/restart LearnHarness, install into a real
+The fixture mocks the host; it does not start/restart OrbiTutor, install into a real
 data directory, call a model or establish packaged-app/user functional acceptance.
 This project has no `test:native` script. Real app integration and platform-specific
 behavior require separate host checks.

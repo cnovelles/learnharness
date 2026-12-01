@@ -9,8 +9,8 @@
 //   - its own output folder, `dist-personal/`. It never removes or writes
 //     `dist/`, because an installed app can run from there.
 //
-// Result: dist-personal/mac/LearnHarness.app (x64) or
-// dist-personal/mac-arm64/LearnHarness.app (arm64).
+// Result: dist-personal/mac/OrbiTutor.app (x64) or
+// dist-personal/mac-arm64/OrbiTutor.app (arm64).
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -69,4 +69,4 @@ run(
 );
 
 const appDir = ARCH === "arm64" ? "mac-arm64" : "mac";
-console.log(`\n[desktop-personal] done: ${path.join(OUTPUT, appDir, "LearnHarness.app")}`);
+console.log(`\n[desktop-personal] done: ${path.join(OUTPUT, appDir, "OrbiTutor.app")}`);

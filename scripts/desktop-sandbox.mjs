@@ -9,14 +9,14 @@
 //
 // It starts `next dev` and the Electron shell (as `desktop:dev`), with:
 // All its files are in one sandbox folder outside the repo,
-// <system temp>/learnharness-sandbox/<checkout folder name>. (Inside the repo,
+// <system temp>/orbitutor-sandbox/<checkout folder name>. (Inside the repo,
 // the Tailwind scan of `next dev` reads it and fails on Electron's socket.)
 //   - LH_DATA_DIR = <sandbox>/data: a copy of tests/fixtures/golden-data, or
 //     empty with --fresh. Removed at the next start unless --keep.
 //   - LH_AUTH_FILE = <sandbox>/auth.json and LH_IGNORE_ENV_KEYS=1: no real
 //     API key reaches the app, so no model call costs money.
 //   - Electron's own userData under <sandbox>/electron (not
-//     ~/Library/Application Support/LearnHarness or LearnHarness-dev).
+//     ~/Library/Application Support/OrbiTutor or OrbiTutor-dev).
 //
 // Guards for the real data (the installed app's folder):
 //   - It stops if a sandbox path is inside ~/Library/Application Support,
@@ -58,7 +58,7 @@ export function parseArgs(argv) {
 
 /** All the sandbox paths for a repo root, under the temp folder `tmp`. */
 export function sandboxPaths(root, tmp) {
-	const dir = path.join(tmp, "learnharness-sandbox", path.basename(root));
+	const dir = path.join(tmp, "orbitutor-sandbox", path.basename(root));
 	return {
 		dir,
 		data: path.join(dir, "data"),
@@ -70,7 +70,7 @@ export function sandboxPaths(root, tmp) {
 
 /** The installed app's data folder (read only: names, sizes and times). */
 export function realDataDir(home) {
-	return path.join(home, "Library", "Application Support", "LearnHarness", "data");
+	return path.join(home, "Library", "Application Support", "OrbiTutor", "data");
 }
 
 /** True when `p` is `parent` or inside it. */
@@ -189,7 +189,7 @@ function report(before, realDir) {
 		return 0;
 	}
 	console.error(`WARNING: files in ${realDir} changed during the sandbox run.`);
-	console.error("If the installed LearnHarness app was open, it can be the cause. Check before you continue.");
+	console.error("If the installed OrbiTutor app was open, it can be the cause. Check before you continue.");
 	for (const [label, list] of [["changed", diff.changed], ["added", diff.added], ["removed", diff.removed]])
 		for (const f of list) console.error(`  ${label}: ${f}`);
 	return 3;

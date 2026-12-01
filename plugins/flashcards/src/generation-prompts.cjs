@@ -113,12 +113,12 @@ const outputProtocol = [
   'Submit the complete result using submit_result; correct validation errors in the same conversation. Prose alone is not completion.',
 ].join('\n');
 
-const graphSourceInstructions = `Generate additive cards for the supplied LearnHarness graph targets.
+const graphSourceInstructions = `Generate additive cards for the supplied OrbiTutor graph targets.
 Use the supplied immediate chains for context; all premises are jointly sufficient, never replace A AND B implies C with A alone implies C.
 Preserve active cards and propose only distinct missing cues. Zero new cards is valid when useful cues are already covered.
 Return every target exactly once with propositionId and cards, no context-only targets.`;
 
-const fileSourceInstructions = `Extract atomic facts from the supplied Markdown for LearnHarness and generate cards for those facts.
+const fileSourceInstructions = `Extract atomic facts from the supplied Markdown for OrbiTutor and generate cards for those facts.
 Each fact needs a concise name and one self-contained atomic statement.
 Zero facts is valid when the source contains no useful supported facts. Every returned fact must have at least one card.
 Return only facts with name, statement, and cards containing question and answer.`;

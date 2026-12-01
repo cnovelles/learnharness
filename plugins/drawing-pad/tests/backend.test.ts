@@ -3,7 +3,7 @@ import { it } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { PluginBackendContext } from "learnharness-plugin-api";
+import type { PluginBackendContext } from "orbitutor-plugin-api";
 import { activate } from "../src/backend.ts";
 import { colorError, imageScaleError, parseColor, parseColorChange, parseImageScale, parseSettings } from "../src/settings.ts";
 

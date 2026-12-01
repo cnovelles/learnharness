@@ -1,4 +1,4 @@
-import type { PluginUi, PluginSurfaceTarget, PluginSurfaceProps, PluginWidgetHandle } from "learnharness-plugin-api";
+import type { PluginUi, PluginSurfaceTarget, PluginSurfaceProps, PluginWidgetHandle } from "orbitutor-plugin-api";
 import { Scope, button, element, example, family, note, readout, row } from "./dom.ts";
 
 /** Shared ordinary overlays, always using the real host stack and keyboard policy. */

@@ -1,4 +1,4 @@
-import type { PluginFrontendContext, PluginSessionViewInput } from "learnharness-plugin-api";
+import type { PluginFrontendContext, PluginSessionViewInput } from "orbitutor-plugin-api";
 
 export interface Reference {
   label: string;

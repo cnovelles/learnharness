@@ -35,7 +35,7 @@ const MAX_BODY_BYTES = 26 * 1024 * 1024;
 /** Wrong codes allowed against one pairing code. The next one cancels that code. */
 const FAILED_PAIR_LIMIT = 10;
 const LAST_SEEN_SAVE_MS = 60 * 1000;
-const DESKTOP_HEADER = "x-learnharness-desktop";
+const DESKTOP_HEADER = "x-orbitutor-desktop";
 /** 2: HTTPS with the SPKI pin in the pairing payload (1 was plain HTTP). */
 const PROTOCOL = 2;
 
@@ -467,7 +467,7 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 			refusal = await write.limit(body, readUpstreamJSON);
 		} catch (err) {
 			log(`phone access: write limit check failed: ${err.message}`);
-			return sendJSON(res, 502, { error: "The LearnHarness server is not reachable." });
+			return sendJSON(res, 502, { error: "The OrbiTutor server is not reachable." });
 		}
 		if (refusal) return sendJSON(res, refusal.status, { error: refusal.error, code: refusal.code });
 		// The phone can be removed while its write waits: check it again.
@@ -508,7 +508,7 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 		upstream.on("error", (err) => {
 			if (closedOnPurpose.has(upstream)) return;
 			log(`phone access: upstream error ${err.message}`);
-			if (!res.headersSent) sendJSON(res, 502, { error: "The LearnHarness server is not reachable." });
+			if (!res.headersSent) sendJSON(res, 502, { error: "The OrbiTutor server is not reachable." });
 			else res.destroy();
 		});
 		const untrack = track(device.id, { res, upstream });

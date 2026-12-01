@@ -268,7 +268,7 @@ test('older hosts disable file conversion with an update hint but keep graph gen
   const h = await setup(h => { delete h.ctx.documents; });
   try {
     const fileButton = buttonNamed(h.app, fileButtonLabel); assert.ok(fileButton); assert.ok(fileButton.disabled);
-    assert.match(`${fileButton.title} ${h.app.textContent}`, /update LearnHarness/i);
+    assert.match(`${fileButton.title} ${h.app.textContent}`, /update OrbiTutor/i);
     click(h, 'Pick nodes'); click(h, 'Generate'); await flush();
     assert.equal(operationCalls(h, 'preflight').length, 1); assert.equal(operationCalls(h, 'preflight-file').length, 0);
     click(h, 'Cancel', document.querySelector('[role=dialog]'));
@@ -1335,7 +1335,7 @@ test('activation reports missing public host capabilities clearly', async () => 
   const methods = ['mountMarkdown', 'mountKnowledgePicker', 'mountTree', 'openSurface', 'openMenu'];
   for (const missing of methods) {
     const ui = Object.fromEntries(methods.filter(method => method !== missing).map(method => [method, () => {}]));
-    assert.throws(() => activate({ ui }), error => error instanceof Error && !(error instanceof TypeError) && error.message.includes(missing) && error.message.includes('update LearnHarness'));
+    assert.throws(() => activate({ ui }), error => error instanceof Error && !(error instanceof TypeError) && error.message.includes(missing) && error.message.includes('update OrbiTutor'));
   }
 });
 

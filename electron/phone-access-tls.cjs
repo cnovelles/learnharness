@@ -20,7 +20,7 @@ const path = require("node:path");
 
 const KEY_FILE = "key.pem";
 const CERT_FILE = "cert.pem";
-const COMMON_NAME = "LearnHarness Phone Access";
+const COMMON_NAME = "OrbiTutor Phone Access";
 const VALID_YEARS = 20;
 
 // ---- Minimal DER writer (only what an X.509 v3 certificate needs) ----

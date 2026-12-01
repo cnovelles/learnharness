@@ -1,4 +1,4 @@
-import type { PluginCodeBlockProps } from "learnharness-plugin-api";
+import type { PluginCodeBlockProps } from "orbitutor-plugin-api";
 import { CACHE_BYTES, CACHE_ENTRIES, LABELS, checkSource, checkSvgSize, type Language } from "./contract.ts";
 import { sanitizeSvg } from "./svg.ts";
 import { TexRunner } from "./tex-runner.ts";

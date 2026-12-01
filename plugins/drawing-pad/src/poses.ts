@@ -1,4 +1,4 @@
-import type { PluginSubmissionOccurrence } from "learnharness-plugin-api";
+import type { PluginSubmissionOccurrence } from "orbitutor-plugin-api";
 
 // Read only the small acknowledgment vocabulary; do not instantiate arbitrary
 // recursively immutable custom payload/solution types while inspecting identity.

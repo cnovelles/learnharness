@@ -1,5 +1,5 @@
 {
-  "name": "learnharness-coding-questions",
+  "name": "orbitutor-coding-questions",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -24,7 +24,7 @@
   "devDependencies": {
     "@types/node": "24.13.3",
     "esbuild": "0.28.2",
-    "learnharness-plugin-api": "file:.sdk",
+    "orbitutor-plugin-api": "file:.sdk",
     "puppeteer-core": "25.16.0",
     "tsx": "4.23.12",
     "typebox": "1.4.3",

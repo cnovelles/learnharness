@@ -1,6 +1,6 @@
 # Flashcards
 
-A Core LearnHarness plugin: generate fact-recall cues from your graph or uploaded PDF/text files, organize them in flat decks, and review them with FSRS-6. **No Anki integration.** No runtime npm dependencies, private app imports, core graph writes or provider credentials in the package.
+A Core OrbiTutor plugin: generate fact-recall cues from your graph or uploaded PDF/text files, organize them in flat decks, and review them with FSRS-6. **No Anki integration.** No runtime npm dependencies, private app imports, core graph writes or provider credentials in the package.
 
 ## Core plugin and source reference
 
@@ -22,7 +22,7 @@ Generate from file is disabled, while graph generation and existing reviews rema
 ## Build
 
 This JavaScript project needs no `.sdk/` or SDK generation. Set up the project's
-development dependencies separately; no npm setup is performed by LearnHarness.
+development dependencies separately; no npm setup is performed by OrbiTutor.
 With dependencies already available, from this folder:
 
 ```sh
@@ -124,7 +124,7 @@ review, memberships, scheduling and DST statistics, the dashboard, read-only pra
 tree selection and frontend lifetimes. Document conversion and host widgets are mocked;
 these checks do not call a model or establish actual-host document conversion or cue quality.
 
-The DOM tests also require **`linkedom`**, which is supplied by the LearnHarness checkout
+The DOM tests also require **`linkedom`**, which is supplied by the OrbiTutor checkout
 but is not declared in this project's package manifest. A copied project needs that
 test prerequisite supplied separately; its build only needs the declared `esbuild`.
 
@@ -160,4 +160,4 @@ See the [example map](../../docs/plugin-examples.md),
 
 ## License
 
-AGPL-3.0-only, matching LearnHarness. The dependency-free FSRS subset is selectively adapted from MIT-licensed `ts-fsrs@5.2.3`; see `FSRS-LICENSE.txt`.
+AGPL-3.0-only, matching OrbiTutor. The dependency-free FSRS subset is selectively adapted from MIT-licensed `ts-fsrs@5.2.3`; see `FSRS-LICENSE.txt`.

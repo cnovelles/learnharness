@@ -68,7 +68,7 @@ it("plugin HTTP adapter preserves expected errors across Next module instances",
 	const { host } = fixture();
 	// A separately compiled host entry has a different constructor but the same
 	// process-wide error brand. Numeric status alone is never trusted.
-	const hostErrorBrand = Symbol.for("learnharness.plugin-host-error");
+	const hostErrorBrand = Symbol.for("orbitutor.plugin-host-error");
 	class OtherModuleHostError extends Error {
 		readonly [hostErrorBrand] = true;
 		readonly status = 409;
