@@ -61,6 +61,9 @@ it("keeps protected spans, copyright lines and marked lines", () => {
 		"OrbiTutor: see https://github.com/amosblomqvist/learnharness-web and learnharness.ai",
 	);
 	assert.equal(renameLine("Drawing pad from hrdkj/learnharness", allow), "Drawing pad from hrdkj/learnharness");
+	// The same names in a regex literal, with escaped "/" and ".".
+	const regex = String.raw`assert.match(job.if, /github\.repository == 'amosblomqvist\/learnharness'/); // learnharness\.ai`;
+	assert.equal(renameLine(regex, allow), regex);
 	assert.equal(renameLine("Copyright 2025 LearnHarness", allow), "Copyright 2025 LearnHarness");
 	assert.equal(renameLine("© LearnHarness", allow), "© LearnHarness");
 	assert.equal(renameLine('"LearnHarness" // rebrand-keep', allow), '"LearnHarness" // rebrand-keep');

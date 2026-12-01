@@ -18,13 +18,13 @@
 		"^\\s*repo: learnharness\\s*$"
 	],
 	"protect": [
-		"github\\.com/amosblomqvist/learnharness[\\w.-]*",
-		"api\\.github\\.com/repos/amosblomqvist/learnharness[\\w.-]*",
-		"amosblomqvist/learnharness[\\w.-]*",
-		"github\\.com/hrdkj/learnharness[\\w.-]*",
-		"hrdkj/learnharness[\\w.-]*",
-		"learnharness\\.ai",
-		"cnovelles/learnharness[\\w.-]*",
+		"github\\.com\\\\?/amosblomqvist\\\\?/learnharness[\\w.-]*",
+		"api\\.github\\.com\\\\?/repos\\\\?/amosblomqvist\\\\?/learnharness[\\w.-]*",
+		"amosblomqvist\\\\?/learnharness[\\w.-]*",
+		"github\\.com\\\\?/hrdkj\\\\?/learnharness[\\w.-]*",
+		"hrdkj\\\\?/learnharness[\\w.-]*",
+		"learnharness\\\\?\\.ai",
+		"cnovelles\\\\?/learnharness[\\w.-]*",
 		"learnharness-mobile",
 		"\"namespace\", name: \"learnharness\"",
 		"namespace: \"learnharness\""
