@@ -5,17 +5,21 @@
 //   build/icon.ico  — Windows (.ico with 16/24/32/48/64/128/256 PNG entries)
 //   build/icon.png  — Linux (512×512; AppImage/deb/desktop entry)
 //
-// macOS does NOT come from here: build/icon.icon (the Icon Composer
-// document) is the mac source of truth, compiled by actool at package
-// time into Assets.car (macOS 26 Liquid Glass) + a fallback icns; the
-// hand-packed build/icon.icns replaces that fallback's 256px cap via
-// scripts/after-pack.cjs (pre-Tahoe keeps full-res).
+// macOS 26: build/icon.icon (the Icon Composer document) is the mac
+// source of truth, compiled by actool at package time into Assets.car
+// (Liquid Glass) + a fallback icns capped at 256px. Mobile fork: this
+// script also writes build/icon.icns (16→1024, iconutil) from the flat
+// design, which scripts/after-pack.cjs puts in place of that fallback
+// (pre-Tahoe keeps full-res). The OrbiTutor art (issue 22 phase D) comes
+// from the phone repo's assets/brand/ and scripts/make-icons.mjs.
 //
 // Renders each size DIRECTLY from the SVG (resvg) — sharper squircle
 // edges than downsampling a raster. Committed outputs; rerun only when
 // the design changes: `node scripts/make-icons.mjs`.
 import { Resvg } from "@resvg/resvg-js";
-import { readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -53,3 +57,23 @@ console.log(`build/icon.ico  ${ICO_SIZES.join("/")} — ${(ico.length / 1024).to
 const png512 = render(512);
 writeFileSync(path.join(root, "build", "icon.png"), png512);
 console.log(`build/icon.png  512×512 — ${(png512.length / 1024).toFixed(1)} KB`);
+
+// ---- build/icon.icns: the pre-Tahoe macOS icon (mobile fork, issue 22) --
+// The full-res fallback that scripts/after-pack.cjs puts in the app: all
+// ten iconset entries (16→1024) from the same flat design, packed by
+// iconutil. macOS only; elsewhere the committed file stays.
+if (process.platform === "darwin") {
+	const iconset = mkdtempSync(path.join(tmpdir(), "lh-icon-")) + "/icon.iconset";
+	mkdirSync(iconset);
+	for (const size of [16, 32, 128, 256, 512]) {
+		writeFileSync(path.join(iconset, `icon_${size}x${size}.png`), render(size));
+		writeFileSync(path.join(iconset, `icon_${size}x${size}@2x.png`), render(size * 2));
+	}
+	const icns = path.join(root, "build", "icon.icns");
+	const result = spawnSync("iconutil", ["-c", "icns", iconset, "-o", icns], { stdio: "inherit" });
+	rmSync(path.dirname(iconset), { recursive: true, force: true });
+	if (result.status !== 0) throw new Error(`iconutil failed (${result.status ?? result.error})`);
+	console.log(`build/icon.icns  16→1024 — ${(readFileSync(icns).length / 1024).toFixed(1)} KB`);
+} else {
+	console.log("build/icon.icns  not rebuilt (iconutil needs macOS)");
+}

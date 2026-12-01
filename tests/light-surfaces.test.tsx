@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { confidenceRailStyle } from "../components/confidence-rail.tsx";
 import { mermaidConfig } from "../components/mermaid-render.ts";
 import { CLUSTER_LIGHTNESS } from "../components/graph-canvas.ts";
-import { LhMark } from "../components/lh-mark.tsx";
+import { LH_MARK_GRADIENT_ID, LhMark } from "../components/lh-mark.tsx";
 
 describe("confidence rail", () => {
 	it("sits on the page background, ticks in the foreground ink", () => {
@@ -39,10 +39,14 @@ describe("graph clusters", () => {
 });
 
 describe("LH mark", () => {
-	it("the ring follows the strong line ink; the spiral gray stays", () => {
+	it("is the OrbiTutor mark in the brand green, on every theme", () => {
 		const html = renderToStaticMarkup(<LhMark />);
-		assert.equal((html.match(/fill:var\(--lh-line-strong\)/g) ?? []).length, 2);
-		assert.ok(!html.includes("#fff"));
-		assert.ok(html.includes("rgb(148,148,148)"));
+		assert.ok(html.includes('viewBox="186 221 652 652"'));
+		assert.equal((html.match(/<path/g) ?? []).length, 1);
+		assert.ok(html.includes(`fill="url(#${LH_MARK_GRADIENT_ID})"`));
+		for (const stop of ["#38D892", "#17C476", "#08AC5F"]) assert.ok(html.includes(`stop-color="${stop}"`), stop);
+		// The old mark followed the theme ink; the logo does not.
+		assert.ok(!html.includes("--lh-line-strong"));
+		assert.ok(html.includes('aria-hidden="true"'));
 	});
 });
