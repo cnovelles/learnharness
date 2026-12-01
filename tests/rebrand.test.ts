@@ -53,6 +53,7 @@ it("maps every form in the name table", () => {
 	const line = "LEARNHARNESS LearnHarness Learnharness learnharness LEARN_HARNESS learn_harness Learn-Harness learn-harness Learn Harness";
 	assert.equal(renameLine(line, allow), "ORBITUTOR OrbiTutor OrbiTutor orbitutor ORBITUTOR orbitutor OrbiTutor orbitutor OrbiTutor");
 	assert.equal(renamePath("skills/learnharness-plugins/README.md"), "skills/orbitutor-plugins/README.md");
+	assert.equal(renameLine("Build a LearnHarness plugin. A LearnHarness checkout. Use it via LearnHarness, data LearnHarness.", allow), "Build an OrbiTutor plugin. An OrbiTutor checkout. Use it via OrbiTutor, data OrbiTutor.");
 });
 
 it("keeps protected spans, copyright lines and marked lines", () => {

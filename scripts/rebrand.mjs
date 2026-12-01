@@ -22,8 +22,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The name table. The longer and more specific forms come first. */
+/**
+ * The name table. The longer and more specific forms come first. The forms
+ * with the article "a" fix the article ("an OrbiTutor"); they match only at
+ * the start of a word.
+ */
 export const TABLE = [
+	["a LearnHarness", "an OrbiTutor"],
+	["A LearnHarness", "An OrbiTutor"],
 	["LEARNHARNESS", "ORBITUTOR"],
 	["LearnHarness", "OrbiTutor"],
 	["Learnharness", "OrbiTutor"],
@@ -35,7 +41,7 @@ export const TABLE = [
 	["Learn Harness", "OrbiTutor"],
 ];
 
-const OLD_SOURCE = TABLE.map(([from]) => from).join("|");
+const OLD_SOURCE = TABLE.map(([from]) => (/^[Aa] /.test(from) ? `\\b${from}` : from)).join("|");
 const MAP = new Map(TABLE);
 const hasOld = (text) => new RegExp(OLD_SOURCE).test(text);
 const replaceOld = (text) => text.replace(new RegExp(OLD_SOURCE, "g"), (match) => MAP.get(match));
