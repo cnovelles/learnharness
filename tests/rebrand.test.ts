@@ -69,6 +69,26 @@ it("keeps protected spans, copyright lines and marked lines", () => {
 	assert.equal(renameLine("learnharness", allow), "orbitutor");
 });
 
+it("keeps the names that are stored or that name a real repo", () => {
+	// auth.json stores the custom provider link under this key.
+	const binding = 'export const CUSTOM_AUTH_BINDING = "__learnharness_custom_provider_binding";';
+	assert.equal(renameLine(binding, allow), binding);
+	// Saved ChatGPT chats replay their tool calls with this namespace. The description changes.
+	assert.equal(
+		renameLine('out.tools = [{ type: "namespace", name: "learnharness", description: "LearnHarness local learning tools" }];', allow),
+		'out.tools = [{ type: "namespace", name: "learnharness", description: "OrbiTutor local learning tools" }];',
+	);
+	assert.equal(renameLine('const call = { name: "again", namespace: "learnharness" };', allow), 'const call = { name: "again", namespace: "learnharness" };');
+	// The fork and phone repos keep their names until phase G: the release gate, the update feed and the links.
+	assert.equal(renameLine("    if: github.repository == 'cnovelles/learnharness'", allow), "    if: github.repository == 'cnovelles/learnharness'");
+	assert.equal(renameLine("    repo: learnharness", allow), "    repo: learnharness");
+	assert.equal(renameLine("    repo: learnharness-web", allow), "    repo: orbitutor-web");
+	assert.equal(
+		renameLine("LearnHarness: see learnharness-mobile docs/PRD.md and https://github.com/cnovelles/learnharness-mobile", allow),
+		"OrbiTutor: see learnharness-mobile docs/PRD.md and https://github.com/cnovelles/learnharness-mobile",
+	);
+});
+
 it("keeps CRLF line ends", () => {
 	assert.equal(renameText("LearnHarness\r\nlearnharness\r\n", allow), "OrbiTutor\r\norbitutor\r\n");
 });

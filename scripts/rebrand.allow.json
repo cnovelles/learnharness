@@ -13,7 +13,9 @@
 		"copyright",
 		"©",
 		"\\(c\\) \\d{4}",
-		"rebrand-keep"
+		"rebrand-keep",
+		"__learnharness_custom_provider_binding",
+		"^\\s*repo: learnharness\\s*$"
 	],
 	"protect": [
 		"github\\.com/amosblomqvist/learnharness[\\w.-]*",
@@ -21,6 +23,10 @@
 		"amosblomqvist/learnharness[\\w.-]*",
 		"github\\.com/hrdkj/learnharness[\\w.-]*",
 		"hrdkj/learnharness[\\w.-]*",
-		"learnharness\\.ai"
+		"learnharness\\.ai",
+		"cnovelles/learnharness[\\w.-]*",
+		"learnharness-mobile",
+		"\"namespace\", name: \"learnharness\"",
+		"namespace: \"learnharness\""
 	]
 }
