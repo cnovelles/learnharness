@@ -1,6 +1,6 @@
 # Fork versions and releases (OrbiTutor desktop)
 
-This file is only in the mobile fork. Upstream OrbiTutor does not have it. For the build pipeline and the release workflow, read [Desktop builds and releases](desktop-release.md).
+This file is only in the mobile fork (OrbiTutor). Upstream LearnHarness does not have it. For the build pipeline and the release workflow, read [Desktop builds and releases](desktop-release.md). <!-- rebrand-keep -->
 
 ## The version scheme
 
