@@ -23,14 +23,21 @@ const ADDRESS_CHECK_MS = 5000;
 
 /** `electron` is injected by main.cjs (its own module objects), so test
  * harnesses that fake Electron also fake this window. */
-function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkInterfaces, addressCheckMs = ADDRESS_CHECK_MS }) {
-	const { BrowserWindow, ipcMain, shell, clipboard } = electron;
+/** Run `fn` after `ms`. Tests replace it to run the expiry at once. */
+function defaultSchedule(fn, ms) {
+	const timer = setTimeout(fn, ms);
+	timer.unref?.();
+	return timer;
+}
+
+function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkInterfaces, addressCheckMs = ADDRESS_CHECK_MS, schedule = defaultSchedule }) {
+	const { BrowserWindow, ipcMain, shell, clipboard, dialog } = electron;
 	const store = createPhoneAccessStore(file);
 	let win = null;
 	// A phone used the code: forget the payload and tell the window, so it
 	// hides the spent QR code and lists the new device.
 	const onPaired = (device) => {
-		currentPayload = null;
+		forgetPayload();
 		if (win && !win.isDestroyed()) win.webContents.send("lh:phone:paired", { name: device.name });
 		push();
 	};
@@ -39,7 +46,38 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 	const onPairingBlocked = ({ address }) => {
 		if (win && !win.isDestroyed()) win.webContents.send("lh:phone:pair-blocked", { address });
 	};
-	const gateway = createPhoneGateway({ store, target, tlsDir, info, log, onPaired, onPairingBlocked, networkInterfaces });
+	// A phone with the right code did not get a token (Don't Allow, no
+	// answer in time, the phone left, or the prompt failed).
+	const onPairingRefused = ({ name, reason }) => {
+		forgetPayload();
+		if (win && !win.isDestroyed()) win.webContents.send("lh:phone:pair-refused", { name, reason });
+	};
+	// The open Allow prompts. The window close aborts them (Don't Allow).
+	const prompts = new Set();
+	/** Ask the user, in a sheet on the Phone Access window, to allow a phone
+	 * that sent the right code. No window: no phone is allowed. */
+	async function confirmPairing(device, signal) {
+		if (!win || win.isDestroyed()) return false;
+		// The code is spent now: the copied text has no use any more.
+		forgetPayload();
+		const local = new AbortController();
+		prompts.add(local);
+		try {
+			const { response } = await dialog.showMessageBox(win, {
+				type: "question",
+				buttons: ["Allow", "Don't Allow"],
+				defaultId: 1,
+				cancelId: 1,
+				message: `Allow “${device.name}” to use OrbiTutor on this Mac?`,
+				detail: `A device at ${device.address} used the pairing code. Allow it only if it is your phone. It can then read and send your chats and read your knowledge graph.`,
+				signal: AbortSignal.any([signal, local.signal]),
+			});
+			return response === 0 && !local.signal.aborted && !signal.aborted;
+		} finally {
+			prompts.delete(local);
+		}
+	}
+	const gateway = createPhoneGateway({ store, target, tlsDir, info, log, onPaired, onPairingBlocked, onPairingRefused, confirmPairing, networkInterfaces });
 	// While the window is open: push a new state when the addresses change.
 	let addressTimer = null;
 	let lastAddresses = "";
@@ -47,6 +85,21 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 	// The current pairing payload. Only main keeps it: "Copy pairing text"
 	// writes it to the clipboard, so the window page never holds the code.
 	let currentPayload = null;
+
+	/** Pairing ended (paired, refused, cancelled, replaced, expired, window
+	 * closed): forget the payload, and clear the clipboard if it still holds
+	 * the payload. Universal Clipboard can copy it to other devices. Text
+	 * that the user copied after it stays. */
+	function forgetPayload() {
+		const payload = currentPayload;
+		currentPayload = null;
+		if (!payload?.copied) return;
+		try {
+			if (clipboard.readText() === payload.text) clipboard.clear();
+		} catch (err) {
+			log(`phone access: clipboard clear failed: ${err.message ?? err}`);
+		}
+	}
 
 	function snapshot() {
 		const state = store.read();
@@ -102,6 +155,7 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 	ipcMain.handle("lh:phone:pair", async (event) => {
 		if (!fromWindow(event)) return null;
 		if (!gateway.running()) return { error: "Turn on phone access first." };
+		forgetPayload();
 		if (!gateway.addresses().some((a) => a.allowed)) return { error: "No address here lets a phone connect. Turn on Tailscale on this Mac, or trust this network." };
 		const { code, expiresAt } = gateway.startPairing();
 		const payload = gateway.pairingPayload(code);
@@ -111,13 +165,19 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 	});
 	ipcMain.handle("lh:phone:cancel-pair", (event) => {
 		if (!fromWindow(event)) return;
-		currentPayload = null;
+		forgetPayload();
 		gateway.cancelPairing();
 	});
 	ipcMain.handle("lh:phone:copy-pairing", (event) => {
 		if (!fromWindow(event)) return null;
 		if (!currentPayload || Date.now() > currentPayload.expiresAt) return { error: "Show a new QR code first." };
 		clipboard.writeText(currentPayload.text);
+		const payload = currentPayload;
+		payload.copied = true;
+		// Clear it when the code expires, if this code is still the current one.
+		schedule(() => {
+			if (currentPayload === payload) forgetPayload();
+		}, Math.max(0, payload.expiresAt - Date.now()));
 		return { ok: true };
 	});
 	// Trust only a local network that this Mac is on now: the page cannot
@@ -175,8 +235,9 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 		win.on("closed", () => {
 			clearInterval(addressTimer);
 			addressTimer = null;
-			currentPayload = null;
+			forgetPayload();
 			gateway.cancelPairing();
+			for (const prompt of prompts) prompt.abort();
 			win = null;
 		});
 		void win.loadFile(path.join(__dirname, "phone-access.html"));

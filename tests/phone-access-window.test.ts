@@ -23,6 +23,9 @@ function fakeElectron() {
 	const sent: any[] = [];
 	let clipboardText = "";
 	const windows: any[] = [];
+	// The Allow prompt: the test sets the answer (0 Allow, 1 Don't Allow).
+	const dialogs: any[] = [];
+	let dialogAnswer: number | "wait" = 0;
 	class BrowserWindow {
 		webContents = { send: (channel: string, value: unknown) => sent.push({ channel, value }), on: () => {}, setWindowOpenHandler: () => {} };
 		listeners = new Map<string, () => void>();
@@ -50,8 +53,20 @@ function fakeElectron() {
 			BrowserWindow,
 			ipcMain: { handle: (channel: string, fn: any) => handlers.set(channel, fn) },
 			shell: { openExternal: async () => {} },
-			clipboard: { writeText: (t: string) => (clipboardText = t) },
+			clipboard: { writeText: (t: string) => (clipboardText = t), readText: () => clipboardText, clear: () => (clipboardText = "") },
+			dialog: {
+				showMessageBox: (parent: any, options: any) => {
+					dialogs.push({ parent, options });
+					if (dialogAnswer === "wait") {
+						return new Promise((resolve) => options.signal?.addEventListener("abort", () => resolve({ response: options.cancelId })));
+					}
+					return Promise.resolve({ response: dialogAnswer });
+				},
+			},
 		},
+		dialogs,
+		answer: (value: number | "wait") => (dialogAnswer = value),
+		setClipboard: (t: string) => (clipboardText = t),
 		invoke: (channel: string, sender: unknown, ...args: unknown[]) => handlers.get(channel)!({ sender }, ...args),
 		clipboard: () => clipboardText,
 		windows,
@@ -59,7 +74,7 @@ function fakeElectron() {
 	};
 }
 
-function setup(options: { networkInterfaces?: () => Record<string, any[]>; addressCheckMs?: number } = {}) {
+function setup(options: { networkInterfaces?: () => Record<string, any[]>; addressCheckMs?: number; schedule?: (fn: () => void, ms: number) => unknown } = {}) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lh-phone-win-"));
 	const fake = fakeElectron();
 	const access = createPhoneAccess({
@@ -130,7 +145,7 @@ test("copied pairing text is the QR payload; the window page gets neither the co
 
 	assert.deepEqual(await call("lh:phone:copy-pairing"), { ok: true });
 	const payload = JSON.parse(fake.clipboard());
-	assert.equal(payload.lh, 2);
+	assert.equal(payload.lh, 3);
 	assert.equal(payload.name, "Test Mac");
 	assert.deepEqual(payload.urls, shown.urls);
 	assert.equal(payload.pin, access.gateway.pin(), "the QR payload carries the certificate pin");
@@ -292,5 +307,113 @@ test("pairing needs an address that a phone can use", async () => {
 	await call("lh:phone:trust-network", "192.168.1.0/24");
 	const shown = await call("lh:phone:pair");
 	assert.deepEqual(shown.urls.map((u: string) => new URL(u).hostname), ["192.168.1.20"]);
+	await access.stop();
+});
+
+// ─── Item 5: the Allow prompt and the clipboard ──────────────────────────
+
+const pairWith = (phone: any, port: number, code: string, deviceName = "Test iPhone") =>
+	phone(`https://127.0.0.1:${port}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName }) });
+
+test("a phone with the right code pairs only after Allow in a sheet on the Phone Access window", async () => {
+	const { call, fake, access, phone, win } = setup();
+	await call("lh:phone:set-enabled", true);
+	await call("lh:phone:pair");
+	await call("lh:phone:copy-pairing");
+	const { code } = JSON.parse(fake.clipboard());
+	const res = await pairWith(phone, access.gateway.address().port, code);
+	assert.equal(res.status, 200);
+	assert.equal(fake.dialogs.length, 1);
+	const { parent, options } = fake.dialogs[0];
+	assert.equal(parent, win, "a sheet on the Phone Access window");
+	assert.deepEqual(options.buttons, ["Allow", "Don't Allow"]);
+	assert.equal(options.defaultId, 1, "Return does not allow");
+	assert.equal(options.cancelId, 1);
+	assert.equal(options.message, "Allow “Test iPhone” to use OrbiTutor on this Mac?");
+	assert.match(options.detail, /127\.0\.0\.1/);
+	assert.ok(options.signal instanceof AbortSignal);
+	await access.stop();
+});
+
+test("Don't Allow: no device, the window gets the refusal, and the clipboard is cleared", async () => {
+	const { call, fake, access, phone } = setup();
+	fake.answer(1);
+	await call("lh:phone:set-enabled", true);
+	await call("lh:phone:pair");
+	await call("lh:phone:copy-pairing");
+	const { code } = JSON.parse(fake.clipboard());
+	fake.sent.length = 0;
+	const res = await pairWith(phone, access.gateway.address().port, code);
+	assert.equal(res.status, 403);
+	assert.deepEqual(access.store.read().devices, []);
+	assert.deepEqual(fake.sent.filter((m) => m.channel === "lh:phone:pair-refused").map((m) => m.value), [{ name: "Test iPhone", reason: "denied" }]);
+	assert.equal(fake.clipboard(), "", "the spent pairing text is gone from the clipboard");
+	assert.deepEqual(await call("lh:phone:copy-pairing"), { error: "Show a new QR code first." });
+	await access.stop();
+});
+
+test("the window closes while the Mac asks: the prompt closes and no device is added", async () => {
+	const { call, fake, access, phone, win } = setup();
+	fake.answer("wait");
+	await call("lh:phone:set-enabled", true);
+	await call("lh:phone:pair");
+	await call("lh:phone:copy-pairing");
+	const { code } = JSON.parse(fake.clipboard());
+	const answer = pairWith(phone, access.gateway.address().port, code).catch(() => null);
+	while (!fake.dialogs.length) await new Promise((r) => setTimeout(r, 5));
+	win.close();
+	const res = await answer;
+	assert.equal(res?.status, 403);
+	assert.equal(fake.dialogs[0].options.signal.aborted, true);
+	assert.deepEqual(access.store.read().devices, []);
+	await access.stop();
+});
+
+test("pairing clears the copied pairing text from the clipboard when pairing ends", async () => {
+	const scheduled: Array<{ fn: () => void; ms: number }> = [];
+	const { call, fake, access, phone, win } = setup({ schedule: (fn, ms) => scheduled.push({ fn, ms }) });
+	await call("lh:phone:set-enabled", true);
+	const port = access.gateway.address().port;
+
+	// Paired.
+	await call("lh:phone:pair");
+	await call("lh:phone:copy-pairing");
+	assert.equal((await pairWith(phone, port, JSON.parse(fake.clipboard()).code)).status, 200);
+	assert.equal(fake.clipboard(), "", "cleared after the pairing");
+
+	// Cancelled.
+	await call("lh:phone:pair");
+	await call("lh:phone:copy-pairing");
+	await call("lh:phone:cancel-pair");
+	assert.equal(fake.clipboard(), "", "cleared after cancel");
+
+	// A new code replaces the old one.
+	await call("lh:phone:pair");
+	await call("lh:phone:copy-pairing");
+	const first = fake.clipboard();
+	await call("lh:phone:pair");
+	assert.equal(fake.clipboard(), "", "the old code leaves the clipboard");
+	assert.notEqual(first, "");
+
+	// Expired: the timer clears it.
+	await call("lh:phone:copy-pairing");
+	assert.notEqual(fake.clipboard(), "");
+	const expiry = scheduled.at(-1)!;
+	assert.ok(expiry.ms > 0 && expiry.ms <= 5 * 60 * 1000);
+	expiry.fn();
+	assert.equal(fake.clipboard(), "", "cleared when the code expires");
+
+	// The user copied something else: the Mac leaves it.
+	await call("lh:phone:pair");
+	await call("lh:phone:copy-pairing");
+	fake.setClipboard("my own text");
+	await call("lh:phone:cancel-pair");
+	assert.equal(fake.clipboard(), "my own text");
+
+	// Window closed.
+	await call("lh:phone:pair");
+	await call("lh:phone:copy-pairing");
+	win.close();
+	assert.equal(fake.clipboard(), "", "cleared when the window closes");
 	await access.stop();
 });

@@ -17,6 +17,11 @@ contextBridge.exposeInMainWorld("phoneAccess", {
 		ipcRenderer.on("lh:phone:paired", listener);
 		return () => ipcRenderer.removeListener("lh:phone:paired", listener);
 	},
+	onPairRefused: (cb) => {
+		const listener = (_event, info) => cb(info);
+		ipcRenderer.on("lh:phone:pair-refused", listener);
+		return () => ipcRenderer.removeListener("lh:phone:pair-refused", listener);
+	},
 	onPairBlocked: (cb) => {
 		const listener = (_event, info) => cb(info);
 		ipcRenderer.on("lh:phone:pair-blocked", listener);

@@ -160,7 +160,7 @@ async function showPair() {
 	const tick = () => {
 		const left = Math.max(0, Math.round((result.expiresAt - Date.now()) / 1000));
 		text($("pairDetail"), left > 0
-			? `Scan this code with the OrbiTutor phone app. It works one time and expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}.`
+			? `Scan this code with the OrbiTutor phone app, then click Allow on this Mac. It works one time and expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}.`
 			: "This code has expired. Show a new one.");
 		if (left === 0) clearInterval(pairTimer);
 	};
@@ -188,6 +188,17 @@ $("copyPairing").addEventListener("click", async () => {
 	setTimeout(() => text($("copyPairing"), "Copy pairing text"), 2000);
 });
 api.onChanged(render);
+const REFUSED = {
+	denied: (name) => `You did not allow ${name}. To pair a phone, show a new QR code.`,
+	timeout: (name) => `No one allowed ${name} in time. To pair a phone, show a new QR code.`,
+	left: (name) => `${name} stopped the pairing. To pair a phone, show a new QR code.`,
+	error: () => "The Mac could not ask you to allow the phone. Show a new QR code, and then try again.",
+};
+api.onPairRefused((info) => {
+	hidePair();
+	$("pairResult").hidden = false;
+	text($("pairResult"), (REFUSED[info.reason] ?? REFUSED.error)(info.name));
+});
 api.onPairBlocked((info) => {
 	$("pairResult").hidden = false;
 	text($("pairResult"), `A device at ${info.address} entered too many wrong codes. It cannot use this code. If this is not your phone, do not trust this network.`);

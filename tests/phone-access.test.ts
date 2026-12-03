@@ -237,7 +237,9 @@ test("addresses list Tailscale first and skip loopback and IPv6", () => {
 
 interface Seen { method: string; url: string; headers: http.IncomingHttpHeaders; body: string }
 
-async function harness(options: { allowLoopback?: boolean | (() => boolean); host?: string; now?: () => number; upstream?: http.RequestListener; onPairingBlocked?: (info: { address: string }) => void; networkInterfaces?: () => Record<string, any[]>; writeBodyTimeoutMs?: number } = {}) {
+type Confirm = (device: { name: string; address: string }, signal: AbortSignal) => Promise<boolean>;
+
+async function harness(options: { confirmPairing?: Confirm | null; confirmTimeoutMs?: number; onPairingRefused?: (info: { name: string; reason: string }) => void; allowLoopback?: boolean | (() => boolean); host?: string; now?: () => number; upstream?: http.RequestListener; onPairingBlocked?: (info: { address: string }) => void; networkInterfaces?: () => Record<string, any[]>; writeBodyTimeoutMs?: number } = {}) {
 	const seen: Seen[] = [];
 	const upstream = http.createServer(options.upstream ?? ((req, res) => {
 		const chunks: Buffer[] = [];
@@ -255,7 +257,7 @@ async function harness(options: { allowLoopback?: boolean | (() => boolean); hos
 	const paired: Array<{ id: string; name: string }> = [];
 	const tlsDir = path.join(path.dirname(storeFile), "tls");
 	const logs: string[] = [];
-	const gateway = createPhoneGateway({ store, tlsDir, log: (line: string) => logs.push(line), target: () => ({ url: upstreamURL, secret: SECRET }), info: { name: "test-mac", version: "0.0.0" }, now: options.now, onPaired: (d: { id: string; name: string }) => paired.push(d), onPairingBlocked: options.onPairingBlocked, networkInterfaces: options.networkInterfaces, writeBodyTimeoutMs: options.writeBodyTimeoutMs, allowLoopback: options.allowLoopback });
+	const gateway = createPhoneGateway({ store, tlsDir, log: (line: string) => logs.push(line), target: () => ({ url: upstreamURL, secret: SECRET }), info: { name: "test-mac", version: "0.0.0" }, now: options.now, onPaired: (d: { id: string; name: string }) => paired.push(d), onPairingBlocked: options.onPairingBlocked, networkInterfaces: options.networkInterfaces, writeBodyTimeoutMs: options.writeBodyTimeoutMs, allowLoopback: options.allowLoopback, confirmPairing: options.confirmPairing === null ? undefined : (options.confirmPairing ?? (async () => true)), confirmTimeoutMs: options.confirmTimeoutMs, onPairingRefused: options.onPairingRefused });
 	const addr = await gateway.start({ host: options.host ?? "127.0.0.1", port: 0 });
 	const base = `https://127.0.0.1:${addr.port}`;
 	const fetch = pinnedFetch(gateway.pin());
@@ -285,6 +287,151 @@ test("pairing: one use, no code without a session, wrong code refused", async ()
 		assert.equal(devices[0].name, "iPhone");
 		assert.equal(devices[0].tokenHash, hashToken(body.token));
 		assert.deepEqual(h.paired, [{ id: body.deviceId, name: "iPhone" }], "onPaired fires once, for the successful pair only");
+	} finally {
+		await h.close();
+	}
+});
+
+// ─── Item 5: the Mac allows each new phone ───────────────────────────────
+
+test("pairing: the Mac holds the answer until the user allows the phone", async () => {
+	let allow!: (value: boolean) => void;
+	const asked: Array<{ name: string; address: string }> = [];
+	const h = await harness({ confirmPairing: (device) => {
+		asked.push(device);
+		return new Promise<boolean>((r) => (allow = r));
+	} });
+	try {
+		const { code } = h.gateway.startPairing();
+		const answer = h.pair(code);
+		while (!asked.length) await new Promise((r) => setTimeout(r, 5));
+		assert.deepEqual(asked, [{ name: "iPhone", address: "127.0.0.1" }]);
+		assert.deepEqual(h.store.read().devices, [], "no device before the user allows it");
+		assert.equal((await h.pair(code)).status, 401, "the code is spent while the Mac asks");
+		allow(true);
+		const res = await answer;
+		assert.equal(res.status, 200);
+		const body = await res.json();
+		assert.equal(body.protocol, 3);
+		assert.equal(h.store.read().devices.length, 1);
+		assert.deepEqual(h.paired.map((d) => d.name), ["iPhone"]);
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: a phone that the user does not allow gets 403 and no token", async () => {
+	const refused: Array<{ name: string; reason: string }> = [];
+	const h = await harness({ confirmPairing: async () => false, onPairingRefused: (info) => refused.push(info) });
+	try {
+		const { code } = h.gateway.startPairing();
+		const res = await h.pair(code);
+		assert.equal(res.status, 403);
+		assert.deepEqual(await res.json(), { error: "The Mac did not allow this phone. Show a new QR code on the Mac to try again." });
+		assert.deepEqual(h.store.read().devices, []);
+		assert.deepEqual(h.paired, []);
+		assert.deepEqual(refused, [{ name: "iPhone", reason: "denied" }]);
+		assert.equal((await h.pair(code)).status, 401, "the code is spent");
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: no answer on the Mac in time gives 408 and closes the prompt", async () => {
+	const refused: Array<{ name: string; reason: string }> = [];
+	let seenSignal: AbortSignal | null = null;
+	const h = await harness({
+		confirmTimeoutMs: 50,
+		confirmPairing: (_device, signal) => {
+			seenSignal = signal;
+			return new Promise<boolean>((resolve) => signal.addEventListener("abort", () => resolve(false)));
+		},
+		onPairingRefused: (info) => refused.push(info),
+	});
+	try {
+		const { code } = h.gateway.startPairing();
+		const res = await h.pair(code);
+		assert.equal(res.status, 408);
+		assert.deepEqual(await res.json(), { error: "No one allowed this phone on the Mac in time. Show a new QR code on the Mac, and then try again." });
+		assert.equal(seenSignal!.aborted, true, "the prompt is closed");
+		assert.deepEqual(h.store.read().devices, []);
+		assert.deepEqual(refused, [{ name: "iPhone", reason: "timeout" }]);
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: a phone that leaves while the Mac asks closes the prompt; a late Allow adds nothing", async () => {
+	const refused: Array<{ name: string; reason: string }> = [];
+	let allow!: (value: boolean) => void;
+	let seenSignal: AbortSignal | null = null;
+	const h = await harness({
+		confirmPairing: (_device, signal) => {
+			seenSignal = signal;
+			return new Promise<boolean>((r) => (allow = r));
+		},
+		onPairingRefused: (info) => refused.push(info),
+	});
+	try {
+		const { code } = h.gateway.startPairing();
+		const controller = new AbortController();
+		const answer = h.fetch(`${h.base}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName: "iPhone" }), signal: controller.signal });
+		while (!seenSignal) await new Promise((r) => setTimeout(r, 5));
+		controller.abort();
+		await assert.rejects(answer);
+		while (!seenSignal!.aborted) await new Promise((r) => setTimeout(r, 5));
+		allow(true);
+		await new Promise((r) => setTimeout(r, 20));
+		assert.deepEqual(h.store.read().devices, [], "no token for a phone that left");
+		assert.deepEqual(refused, [{ name: "iPhone", reason: "left" }]);
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: a prompt that fails gives 500 with a clear text and no device", async () => {
+	const refused: Array<{ name: string; reason: string }> = [];
+	const h = await harness({ confirmPairing: async () => { throw new Error("no window"); }, onPairingRefused: (info) => refused.push(info) });
+	try {
+		const { code } = h.gateway.startPairing();
+		const res = await h.pair(code);
+		assert.equal(res.status, 500);
+		assert.deepEqual(await res.json(), { error: "The Mac could not ask you to allow this phone. Show a new QR code on the Mac, and then try again." });
+		assert.deepEqual(h.store.read().devices, []);
+		assert.deepEqual(refused, [{ name: "iPhone", reason: "error" }]);
+		assert.ok(h.logs.some((line) => /no window/.test(line)));
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: with no way to ask, the gateway allows no phone", async () => {
+	const h = await harness({ confirmPairing: null });
+	try {
+		const { code } = h.gateway.startPairing();
+		assert.equal((await h.pair(code)).status, 403);
+		assert.deepEqual(h.store.read().devices, []);
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: a gateway stopped while the Mac asks adds no device", async () => {
+	let allow!: (value: boolean) => void;
+	let asked = false;
+	const h = await harness({ confirmPairing: () => {
+		asked = true;
+		return new Promise<boolean>((r) => (allow = r));
+	} });
+	try {
+		const { code } = h.gateway.startPairing();
+		const answer = h.pair(code).catch(() => null);
+		while (!asked) await new Promise((r) => setTimeout(r, 5));
+		await h.gateway.stop();
+		allow(true);
+		await answer;
+		await new Promise((r) => setTimeout(r, 20));
+		assert.deepEqual(h.store.read().devices, []);
 	} finally {
 		await h.close();
 	}
@@ -631,12 +778,12 @@ test("the key file is private, a restart keeps the pin, a damaged pair makes a n
 test("the gateway serves HTTPS only; the pairing payload has the pin and https addresses", async () => {
 	const h = await harness();
 	try {
-		assert.equal(PROTOCOL, 2);
+		assert.equal(PROTOCOL, 3, "3: the Mac holds the pair answer until the user allows the phone");
 		const port = new URL(h.base).port;
 		await assert.rejects(fetch(`http://127.0.0.1:${port}/phone/v1/ping`), "no plain HTTP answer");
 		const { code } = h.gateway.startPairing();
 		const payload = JSON.parse(h.gateway.pairingPayload(code));
-		assert.equal(payload.lh, 2);
+		assert.equal(payload.lh, 3);
 		assert.equal(payload.pin, h.gateway.pin());
 		assert.match(payload.pin, /^sha256\/[A-Za-z0-9+/]{43}=$/);
 		for (const url of payload.urls) assert.match(url, /^https:\/\//);

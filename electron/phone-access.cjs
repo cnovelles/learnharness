@@ -43,8 +43,13 @@ const LAST_SEEN_SAVE_MS = 60 * 1000;
  * removes the device, and the phone gets 401 ("pair again"). */
 const TOKEN_IDLE_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
 const DESKTOP_HEADER = "x-orbitutor-desktop";
-/** 2: HTTPS with the SPKI pin in the pairing payload (1 was plain HTTP). */
-const PROTOCOL = 2;
+/** 3: the Mac holds the pair answer until the user allows the phone (up to
+ * PAIR_CONFIRM_MS). 2: HTTPS with the SPKI pin in the pairing payload.
+ * 1: plain HTTP. A paired phone needs no change: ping and the routes are the
+ * same as in 2. */
+const PROTOCOL = 3;
+/** The longest time the Mac asks "Allow this phone?" before it refuses. */
+const PAIR_CONFIRM_MS = 60 * 1000;
 
 /** Method + path allowlist. Anything not listed is refused with 403. */
 const ROUTES = [
@@ -352,10 +357,18 @@ const HOP_HEADERS = new Set(["connection", "keep-alive", "transfer-encoding", "u
  * @param {(info: {address: string}) => void} [options.onPairingBlocked] called when one address sent too many wrong codes
  * @param {() => ReturnType<typeof os.networkInterfaces>} [options.networkInterfaces] the network interfaces (tests replace it)
  * @param {number} [options.writeBodyTimeoutMs] the time a checked write has to send its body (tests make it short)
+ * @param {(device: {name: string, address: string}, signal: AbortSignal) => Promise<boolean>} [options.confirmPairing]
+ *   asks the user to allow a phone that sent the right code. No function: no phone is allowed.
+ *   The signal aborts when the phone leaves, the time ends or the gateway stops: close the prompt.
+ * @param {number} [options.confirmTimeoutMs] the time the user has to answer (tests make it short)
+ * @param {(info: {name: string, reason: "denied" | "timeout" | "left" | "error"}) => void} [options.onPairingRefused]
+ *   called when a phone with the right code did not get a token
  * @param {boolean | (() => boolean)} [options.allowLoopback] false: refuse this Mac itself too (tests use it to show the refusal)
  */
-function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, now = () => Date.now(), onPaired = () => {}, onPairingBlocked = () => {}, networkInterfaces = () => os.networkInterfaces(), writeBodyTimeoutMs = WRITE_BODY_TIMEOUT_MS, allowLoopback = true }) {
+function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, now = () => Date.now(), onPaired = () => {}, onPairingBlocked = () => {}, networkInterfaces = () => os.networkInterfaces(), writeBodyTimeoutMs = WRITE_BODY_TIMEOUT_MS, allowLoopback = true, confirmPairing = async () => false, confirmTimeoutMs = PAIR_CONFIRM_MS, onPairingRefused = () => {} }) {
 	let server = null; // the TCP listener (connection check)
+	// Aborts the open "Allow this phone?" prompts when the gateway stops.
+	let stopController = new AbortController();
 	let httpsServer = null; // gets only the allowed connections
 	let certificate = null; // {key, cert, pin}, loaded by start()
 	// The active one-use code. `failures` counts wrong codes for each remote
@@ -518,14 +531,33 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 			return sendJSON(res, 401, { error: "The pairing code is not valid or has expired. Show a new QR code on the Mac." });
 		}
 		const offeredTailscale = pairing.tailscale;
-		pairing = null; // one use
+		pairing = null; // one use: spent also when the user does not allow the phone
+		const rawName = typeof body.deviceName === "string" ? body.deviceName.replace(new RegExp(CONTROL_CHARS.source, "g"), " ").trim() : "";
+		const name = rawName ? rawName.slice(0, 80) : "Phone";
+
+		// Ask the user. No token exists until the user clicks Allow.
+		const decision = await askUser({ name, address }, req, res);
+		if (decision !== "allowed") {
+			log(`phone access: did not pair ${name} (${address}): ${decision}`);
+			try {
+				onPairingRefused({ name, reason: decision });
+			} catch (err) {
+				log(`phone access: onPairingRefused failed: ${err.message}`);
+			}
+			if (decision === "denied") return sendJSON(res, 403, { error: "The Mac did not allow this phone. Show a new QR code on the Mac to try again." });
+			if (decision === "timeout") return sendJSON(res, 408, { error: "No one allowed this phone on the Mac in time. Show a new QR code on the Mac, and then try again." });
+			if (decision === "error") return sendJSON(res, 500, { error: "The Mac could not ask you to allow this phone. Show a new QR code on the Mac, and then try again." });
+			return res.destroy(); // "left": the phone is gone, or the gateway stopped
+		}
+
 		const token = randomToken(32);
+		const pairedAt = new Date(now()).toISOString();
 		const device = {
 			id: `dev_${randomToken(9)}`,
-			name: typeof body.deviceName === "string" && body.deviceName.trim() ? body.deviceName.trim().slice(0, 80) : "Phone",
+			name,
 			tokenHash: hashToken(token),
-			createdAt: new Date(t).toISOString(),
-			lastSeenAt: new Date(t).toISOString(),
+			createdAt: pairedAt,
+			lastSeenAt: pairedAt,
 			// false: the phone got no Tailscale address, so it can connect only
 			// on the local network. Absent: not known (no payload was made).
 			...(typeof offeredTailscale === "boolean" ? { tailscale: offeredTailscale } : {}),
@@ -538,6 +570,46 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 			log(`phone access: onPaired failed: ${err.message}`);
 		}
 		sendJSON(res, 200, { token, deviceId: device.id, protocol: PROTOCOL, server: { name: info.name ?? os.hostname(), version: info.version ?? null } });
+	}
+
+	/**
+	 * Ask the user to allow a phone. "allowed", "denied", "timeout", "left"
+	 * (the phone closed the request, or the gateway stopped) or "error".
+	 * The prompt closes (the signal aborts) on each result but an answer.
+	 */
+	async function askUser(device, req, res) {
+		const controller = new AbortController();
+		let reason = null;
+		const end = (why) => {
+			if (reason) return;
+			reason = why;
+			controller.abort();
+		};
+		const timer = setTimeout(() => end("timeout"), confirmTimeoutMs);
+		const onClose = () => {
+			if (!res.writableEnded) end("left");
+		};
+		res.on("close", onClose);
+		const stopped = stopController.signal;
+		const onStop = () => end("left");
+		if (stopped.aborted) onStop();
+		else stopped.addEventListener("abort", onStop);
+		try {
+			const ended = new Promise((resolve) => controller.signal.addEventListener("abort", () => resolve(null)));
+			const answer = await Promise.race([Promise.resolve().then(() => confirmPairing(device, controller.signal)), ended]);
+			if (reason) return reason;
+			end(answer === true ? "allowed" : "denied");
+			return reason;
+		} catch (err) {
+			if (reason) return reason;
+			log(`phone access: the Allow prompt failed: ${err.message ?? err}`);
+			end("error");
+			return reason;
+		} finally {
+			clearTimeout(timer);
+			res.off("close", onClose);
+			stopped.removeEventListener("abort", onStop);
+		}
 	}
 
 	// Upstream requests that the gateway closes on purpose (the phone went
@@ -748,6 +820,8 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 
 	function stop() {
 		pairing = null;
+		stopController.abort();
+		stopController = new AbortController();
 		refusedLogged.clear();
 		if (!server) return Promise.resolve();
 		const srv = server;
@@ -791,6 +865,7 @@ module.exports = {
 	hashToken,
 	DEFAULT_PORT,
 	PAIRING_TTL_MS,
+	PAIR_CONFIRM_MS,
 	TOKEN_IDLE_EXPIRY_MS,
 	PROTOCOL,
 };
