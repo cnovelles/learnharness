@@ -4,9 +4,9 @@ This file is only in the mobile fork (OrbiTutor). Upstream LearnHarness does not
 
 ## The version scheme
 
-- The fork has its own [semver](https://semver.org) line. It does not use the upstream numbers. The first fork version is `0.8.0`. The upstream base of `0.8.0` is LearnHarness `0.7.0`.
+- The fork has its own [semver](https://semver.org) line. It does not use the upstream numbers. The first fork version is `0.8.0`. The upstream base of `0.8.0` is LearnHarness `0.7.0`. <!-- rebrand-keep: upstream name -->
 - The fork stays on `0.x` until the public launch. The launch release is `1.0.0`.
-- Each release note names its upstream LearnHarness base, for example "Based on LearnHarness 0.7.0".
+- Each release note names its upstream LearnHarness base, for example "Based on LearnHarness 0.7.0". <!-- rebrand-keep: upstream name -->
 - The iPhone app (`cnovelles/learnharness-mobile`) has its own version line. The two apps do not share a number. The pairing protocol number (`PROTOCOL` in the phone's `src/lib/pairing.ts`) decides which phone and Mac versions work together.
 - The tag is `v<version>`, for example `v0.8.0`. The release workflow refuses a tag that is not equal to `v` + the `package.json` version.
 
