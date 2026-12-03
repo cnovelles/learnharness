@@ -125,7 +125,19 @@ const PHONE_WRITES = [
 	},
 ];
 
-const safePath = (pathname) => typeof pathname === "string" && !pathname.includes("..") && !pathname.includes("//");
+/** A path that is safe to match: decoded one time (a decode failure
+ * refuses it), then no "..", "//", "\" or control character. The route
+ * patterns match the raw path, and the server decodes it again. */
+function safePath(pathname) {
+	if (typeof pathname !== "string") return false;
+	let decoded;
+	try {
+		decoded = decodeURIComponent(pathname);
+	} catch {
+		return false;
+	}
+	return ![pathname, decoded].some((p) => p.includes("..") || p.includes("//") || p.includes("\\") || CONTROL_CHARS.test(p));
+}
 
 function phoneWriteFor(method, pathname) {
 	if (!safePath(pathname)) return null;

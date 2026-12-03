@@ -85,6 +85,30 @@ test("allowlist refuses credentials, providers, prompts, settings writes, delete
 	]) assert.equal(phoneRouteAllowed(method, p), false, `${method} ${p}`);
 });
 
+test("allowlist decodes the path once before the traversal check", () => {
+	for (const [method, p] of [
+		["GET", "/api/chats/%2e%2e%2fkeys"],
+		["GET", "/api/chats/%2E%2E%2Fkeys"],
+		["GET", "/api/chats/.%2e%2fkeys"],
+		["GET", "/api/chats/%2fkeys"],
+		["GET", "/api/chats/a%5ckeys"],
+		["GET", "/api/chats/a\\keys"],
+		["GET", "/api/chats/a%00b"],
+		["GET", "/api/chats/a%0ab"],
+		["GET", "/api/chats/a%7fb"],
+		// Not valid percent encoding: refused, never guessed.
+		["GET", "/api/chats/%E0%A4%A"],
+		["GET", "/api/chats/%zz"],
+		["POST", "/api/graph/sources%2f..%2fimport"],
+	]) {
+		assert.equal(phoneRouteAllowed(method, p), false, `${method} ${p}`);
+		assert.equal(phoneWriteFor(method, p), null, `${method} ${p}`);
+	}
+	// One decode only: an encoded percent sign stays a plain chat id.
+	assert.equal(phoneRouteAllowed("GET", "/api/chats/chat%2520a"), true);
+	assert.equal(phoneRouteAllowed("GET", "/api/chats/chat%20a"), true);
+});
+
 // ─── Unit: phone writes (D-015) ──────────────────────────────────────────
 
 test("phone writes: only POST /api/graph/sources has a checked body", () => {
