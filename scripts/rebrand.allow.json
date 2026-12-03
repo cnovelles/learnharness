@@ -24,9 +24,6 @@
 		"github\\.com\\\\?/hrdkj\\\\?/learnharness[\\w.-]*",
 		"hrdkj\\\\?/learnharness[\\w.-]*",
 		"learnharness\\\\?\\.ai",
-		"cnovelles\\\\?/learnharness[\\w.-]*",
-		"learnharness-mobile",
-		"namespace\"?(?:[:,]| ===) (?:name: )?\"learnharness\"",
-		"\\brepo[:,] \"?learnharness\"?(?![\\w.-])"
+		"namespace\"?(?:[:,]| ===) (?:name: )?\"learnharness\""
 	]
 }

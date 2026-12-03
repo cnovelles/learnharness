@@ -83,16 +83,16 @@ it("keeps the names that are stored or that name a real repo", () => {
 		'out.tools = [{ type: "namespace", name: "learnharness", description: "OrbiTutor local learning tools" }];',
 	);
 	assert.equal(renameLine('const call = { name: "again", namespace: "learnharness" };', allow), 'const call = { name: "again", namespace: "learnharness" };');
-	// The fork and phone repos keep their names until phase G: the release gate, the update feed and the links.
-	assert.equal(renameLine("    if: github.repository == 'cnovelles/learnharness'", allow), "    if: github.repository == 'cnovelles/learnharness'");
-	assert.equal(renameLine("    repo: learnharness", allow), "    repo: learnharness");
-	assert.equal(renameLine('assert.equal(config.publish[0].repo, "learnharness");', allow), 'assert.equal(config.publish[0].repo, "learnharness");');
+	// The fork and phone repos have the new names since phase G: the release gate, the update feed and the links.
+	assert.equal(renameLine("    if: github.repository == 'cnovelles/learnharness'", allow), "    if: github.repository == 'cnovelles/orbitutor'");
+	assert.equal(renameLine("    repo: learnharness", allow), "    repo: orbitutor");
+	assert.equal(renameLine('assert.equal(config.publish[0].repo, "learnharness");', allow), 'assert.equal(config.publish[0].repo, "orbitutor");');
 	assert.equal(renameLine('assert.equal(call.namespace, "learnharness");', allow), 'assert.equal(call.namespace, "learnharness");');
 	assert.equal(renameLine('item.namespace === "learnharness"', allow), 'item.namespace === "learnharness"');
 	assert.equal(renameLine("    repo: learnharness-web", allow), "    repo: orbitutor-web");
 	assert.equal(
 		renameLine("LearnHarness: see learnharness-mobile docs/PRD.md and https://github.com/cnovelles/learnharness-mobile", allow),
-		"OrbiTutor: see learnharness-mobile docs/PRD.md and https://github.com/cnovelles/learnharness-mobile",
+		"OrbiTutor: see orbitutor-mobile docs/PRD.md and https://github.com/cnovelles/orbitutor-mobile",
 	);
 });
 

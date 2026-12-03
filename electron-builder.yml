@@ -197,6 +197,6 @@ publish:
   # upload; publishing happens at release time (GH_TOKEN + --publish).
   - provider: github
     owner: cnovelles # mobile fork: our own update feed, never upstream's
-    repo: learnharness
+    repo: orbitutor
     # All three CI jobs contribute assets; only the owner publishes it.
     releaseType: draft

@@ -7,7 +7,7 @@ This file is only in the mobile fork (OrbiTutor). Upstream LearnHarness does not
 - The fork has its own [semver](https://semver.org) line. It does not use the upstream numbers. The first fork version is `0.8.0`. The upstream base of `0.8.0` is LearnHarness `0.7.0`. <!-- rebrand-keep: upstream name -->
 - The fork stays on `0.x` until the public launch. The launch release is `1.0.0`.
 - Each release note names its upstream LearnHarness base, for example "Based on LearnHarness 0.7.0". <!-- rebrand-keep: upstream name -->
-- The iPhone app (`cnovelles/learnharness-mobile`) has its own version line. The two apps do not share a number. The pairing protocol number (`PROTOCOL` in the phone's `src/lib/pairing.ts`) decides which phone and Mac versions work together.
+- The iPhone app (`cnovelles/orbitutor-mobile`) has its own version line. The two apps do not share a number. The pairing protocol number (`PROTOCOL` in the phone's `src/lib/pairing.ts`) decides which phone and Mac versions work together.
 - The tag is `v<version>`, for example `v0.8.0`. The release workflow refuses a tag that is not equal to `v` + the `package.json` version.
 
 How the next version comes from the commits (Conventional Commits):
@@ -61,8 +61,8 @@ Known risk (accepted by the owner on 2026-11-30): `release.yml` (from upstream) 
 The 0.8.0 installers were signed, uploaded and published for a short time on 2026-12-03, then put back to a draft. The owner decision: no public desktop release before these steps are done.
 
 1. Fix the security follow-ups below (items 1–7). Items 1 and 2 are fixed (PR #14), except the test of the real app.
-2. Finish the rebrand (issue 22, phase G): choose the final repo names and rename the repos.
-3. Set `publish.owner` and `publish.repo` in `electron-builder.yml` to the final names. A packaged app keeps the names of its build in `Resources/app-update.yml` and asks only that repo for updates.
+2. Finish the rebrand (issue 22, phase G): choose the final repo names and rename the repos. Done on 2026-12-03: `cnovelles/orbitutor` and `cnovelles/orbitutor-mobile`.
+3. Set `publish.owner` and `publish.repo` in `electron-builder.yml` to the final names. Done in phase G. A packaged app keeps the names of its build in `Resources/app-update.yml` and asks only that repo for updates.
 4. Release 0.9.0 with the steps in "Build and sign the installers by hand".
 5. In the phone repo, change the website download links and the version badge from 0.8.0 to 0.9.0. Run `node scripts/check-download-links.mjs` after the release is public, then merge and approve the deploy.
 
@@ -103,7 +103,7 @@ The package script `desktop:dist` is upstream's (its team id and profile name ar
 2. Start the manual run of `release.yml` on the tag. It is artifact-only: it never makes or changes a release.
 
    ```bash
-   gh workflow run release.yml --repo cnovelles/learnharness --ref v<version>
+   gh workflow run release.yml --repo cnovelles/orbitutor --ref v<version>
    ```
 
    If the `macos-26` job says "not acquired by Runner", GitHub had no arm64 Mac free. Re-run only that job.
@@ -116,9 +116,9 @@ The package script `desktop:dist` is upstream's (its team id and profile name ar
 
 4. In that folder, do steps 1–6 of the build pipeline in [Desktop builds and releases](desktop-release.md): `npm ci`, `npm run plugins:setup`, `npm run build`, the provider smoke test, `node scripts/build-server.mjs` and `node scripts/smoke-server.mjs --electron`.
 5. Build, sign and notarize the Intel files: `node scripts/fork-mac-release.mjs x64`. Then move `dist/` to a folder for the x64 files, because the next step clears `dist/`.
-6. Download the run's artifacts with `gh run download <run id> --repo cnovelles/learnharness`. Sign and notarize the Apple Silicon files: `node scripts/fork-mac-release.mjs arm64 <path>/OrbiTutor-<v>-arm64-mac.zip`.
+6. Download the run's artifacts with `gh run download <run id> --repo cnovelles/orbitutor`. Sign and notarize the Apple Silicon files: `node scripts/fork-mac-release.mjs arm64 <path>/OrbiTutor-<v>-arm64-mac.zip`.
 7. Merge the two Mac feeds: `node scripts/fork-mac-release.mjs feed <x64 dir> <arm64 dir> <out dir>`.
-8. Check every file (see "Checks"). Then upload all of them to the draft: `gh release upload v<version> <files> --repo cnovelles/learnharness`.
+8. Check every file (see "Checks"). Then upload all of them to the draft: `gh release upload v<version> <files> --repo cnovelles/orbitutor`.
 9. The owner publishes the draft. Then update the website links (phone repo, `docs/WEBSITE.md`, "Desktop downloads").
 
 The script signs, notarizes and staples each app and each DMG. Stapling changes the DMG, so the script writes the new size, SHA-512 and blockmap of the DMG into `latest-mac.yml`. The updater ZIP does not change.
@@ -128,7 +128,7 @@ The script signs, notarizes and staples each app and each DMG. Stapling changes 
 - Mac apps and DMGs: `node scripts/fork-mac-release.mjs check <files>`. It needs team `52B7323R6Q`, a Developer ID signature with a secure timestamp, the hardened runtime (apps), `spctl` "Notarized Developer ID", a valid stapled ticket and the right arch (`lipo -archs`).
 - Windows and Linux: the SHA-512 and the size of each file must equal its feed entry (`openssl dgst -sha512 -binary <file> | base64`).
 - The payload: no `.env`, keys or real data, and no home folder path in `Resources/server/standalone/server.js`.
-- The draft: `gh release view v<version> --repo cnovelles/learnharness --json assets` lists every file, and each feed names only uploaded files. `scripts/verify-release.ts` expects upstream's 11 files (arm64 only), so it does not fit a fork release with the Intel files.
+- The draft: `gh release view v<version> --repo cnovelles/orbitutor --json assets` lists every file, and each feed names only uploaded files. `scripts/verify-release.ts` expects upstream's 11 files (arm64 only), so it does not fit a fork release with the Intel files.
 
 ### Security follow-ups (owner: fix before 0.9.0)
 
