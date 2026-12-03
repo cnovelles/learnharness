@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pinnedFetch } from "./helpers/pinned-fetch.ts";
+import { pairAndPoll } from "./helpers/phone-pair.ts";
 
 const require = createRequire(import.meta.url);
 const { createPhoneAccess } = require("../electron/phone-access-window.cjs");
@@ -153,7 +154,7 @@ test("copied pairing text is the QR payload; the window page gets neither the co
 
 	// The copied code pairs exactly once through the real gateway.
 	const port = access.gateway.address().port;
-	const pair = (code: string) => phone(`https://127.0.0.1:${port}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName: "Sim" }) });
+	const pair = (code: string) => pairAndPoll(phone, `https://127.0.0.1:${port}`, { code, deviceName: "Sim" });
 	assert.equal((await pair(payload.code)).status, 200);
 	assert.equal((await pair(payload.code)).status, 401);
 
@@ -182,7 +183,7 @@ test("revoke removes the device and pushes the new state to the window", async (
 	await call("lh:phone:copy-pairing");
 	const { code } = JSON.parse(fake.clipboard());
 	const port = access.gateway.address().port;
-	const res = await phone(`https://127.0.0.1:${port}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+	const res = await pairAndPoll(phone, `https://127.0.0.1:${port}`, { code });
 	const { deviceId, token } = await res.json();
 	const state = await call("lh:phone:revoke", deviceId);
 	assert.deepEqual(state.devices, []);
@@ -200,7 +201,7 @@ test("a phone that pairs makes the window drop the spent code and list the devic
 	const { code } = JSON.parse(fake.clipboard());
 	fake.sent.length = 0;
 	const port = access.gateway.address().port;
-	const res = await phone(`https://127.0.0.1:${port}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName: "Test iPhone" }) });
+	const res = await pairAndPoll(phone, `https://127.0.0.1:${port}`, { code, deviceName: "Test iPhone" });
 	assert.equal(res.status, 200);
 	assert.deepEqual(fake.sent.find((m) => m.channel === "lh:phone:paired")?.value, { name: "Test iPhone" });
 	const changed = fake.sent.find((m) => m.channel === "lh:phone:changed");
@@ -216,7 +217,7 @@ test("an address blocked for wrong codes is shown in the window; the QR code sta
 	fake.sent.length = 0;
 	const port = access.gateway.address().port;
 	for (let i = 0; i < 10; i++) {
-		await phone(`https://127.0.0.1:${port}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: `wrong-${i}` }) });
+		await pairAndPoll(phone, `https://127.0.0.1:${port}`, { code: `wrong-${i}` });
 	}
 	assert.deepEqual(fake.sent.filter((m) => m.channel === "lh:phone:pair-blocked").map((m) => m.value), [{ address: "127.0.0.1" }]);
 	assert.ok(!fake.sent.some((m) => m.channel === "lh:phone:pair-cancelled"));
@@ -236,7 +237,7 @@ test("the state says if the Mac has a Tailscale address, and each device says if
 	await call("lh:phone:copy-pairing");
 	const { code } = JSON.parse(fake.clipboard());
 	const port = access.gateway.address().port;
-	const res = await phone(`https://127.0.0.1:${port}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName: "Home phone" }) });
+	const res = await pairAndPoll(phone, `https://127.0.0.1:${port}`, { code, deviceName: "Home phone" });
 	assert.equal(res.status, 200);
 
 	interfaces = WITH_TAILSCALE;
@@ -313,7 +314,7 @@ test("pairing needs an address that a phone can use", async () => {
 // ─── Item 5: the Allow prompt and the clipboard ──────────────────────────
 
 const pairWith = (phone: any, port: number, code: string, deviceName = "Test iPhone") =>
-	phone(`https://127.0.0.1:${port}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName }) });
+	pairAndPoll(phone, `https://127.0.0.1:${port}`, { code, deviceName });
 
 test("a phone with the right code pairs only after Allow in a sheet on the Phone Access window", async () => {
 	const { call, fake, access, phone, win } = setup();

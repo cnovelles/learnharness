@@ -8,9 +8,10 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { PinMismatchError, pinnedFetch } from "./helpers/pinned-fetch.ts";
+import { pairAndPoll } from "./helpers/phone-pair.ts";
 
 const require = createRequire(import.meta.url);
-const { createPhoneAccessStore, createPhoneGateway, connectionAllowed, trustableNetwork, phoneRouteAllowed, phoneWriteFor, checkFolderAction, reachableAddresses, hashToken, PAIRING_TTL_MS, TOKEN_IDLE_EXPIRY_MS, PROTOCOL, MAX_FOLDERS, MAX_FOLDER_TEXT } = require("../electron/phone-access.cjs");
+const { createPhoneAccessStore, createPhoneGateway, connectionAllowed, trustableNetwork, phoneRouteAllowed, phoneWriteFor, checkFolderAction, reachableAddresses, hashToken, PAIRING_TTL_MS, PAIR_CONFIRM_MS, PAIR_POLL_MS, TOKEN_IDLE_EXPIRY_MS, PROTOCOL, MAX_FOLDERS, MAX_FOLDER_TEXT } = require("../electron/phone-access.cjs");
 const { createCertificate, loadOrCreateCertificate, spkiPin, checkPair } = require("../electron/phone-access-tls.cjs");
 
 
@@ -261,7 +262,7 @@ interface Seen { method: string; url: string; headers: http.IncomingHttpHeaders;
 
 type Confirm = (device: { name: string; address: string }, signal: AbortSignal) => Promise<boolean>;
 
-async function harness(options: { confirmPairing?: Confirm | null; confirmTimeoutMs?: number; onPairingRefused?: (info: { name: string; reason: string }) => void; allowLoopback?: boolean | (() => boolean); host?: string; now?: () => number; upstream?: http.RequestListener; onPairingBlocked?: (info: { address: string }) => void; networkInterfaces?: () => Record<string, any[]>; writeBodyTimeoutMs?: number } = {}) {
+async function harness(options: { confirmPairing?: Confirm | null; confirmTimeoutMs?: number; pairGoneMs?: number; pairResultKeepMs?: number; onPairingRefused?: (info: { name: string; reason: string }) => void; allowLoopback?: boolean | (() => boolean); host?: string; now?: () => number; upstream?: http.RequestListener; onPairingBlocked?: (info: { address: string }) => void; networkInterfaces?: () => Record<string, any[]>; writeBodyTimeoutMs?: number } = {}) {
 	const seen: Seen[] = [];
 	const upstream = http.createServer(options.upstream ?? ((req, res) => {
 		const chunks: Buffer[] = [];
@@ -279,7 +280,7 @@ async function harness(options: { confirmPairing?: Confirm | null; confirmTimeou
 	const paired: Array<{ id: string; name: string }> = [];
 	const tlsDir = path.join(path.dirname(storeFile), "tls");
 	const logs: string[] = [];
-	const gateway = createPhoneGateway({ store, tlsDir, log: (line: string) => logs.push(line), target: () => ({ url: upstreamURL, secret: SECRET }), info: { name: "test-mac", version: "0.0.0" }, now: options.now, onPaired: (d: { id: string; name: string }) => paired.push(d), onPairingBlocked: options.onPairingBlocked, networkInterfaces: options.networkInterfaces, writeBodyTimeoutMs: options.writeBodyTimeoutMs, allowLoopback: options.allowLoopback, confirmPairing: options.confirmPairing === null ? undefined : (options.confirmPairing ?? (async () => true)), confirmTimeoutMs: options.confirmTimeoutMs, onPairingRefused: options.onPairingRefused });
+	const gateway = createPhoneGateway({ store, tlsDir, log: (line: string) => logs.push(line), target: () => ({ url: upstreamURL, secret: SECRET }), info: { name: "test-mac", version: "0.0.0" }, now: options.now, onPaired: (d: { id: string; name: string }) => paired.push(d), onPairingBlocked: options.onPairingBlocked, networkInterfaces: options.networkInterfaces, writeBodyTimeoutMs: options.writeBodyTimeoutMs, allowLoopback: options.allowLoopback, confirmPairing: options.confirmPairing === null ? undefined : (options.confirmPairing ?? (async () => true)), confirmTimeoutMs: options.confirmTimeoutMs, pairGoneMs: options.pairGoneMs, pairResultKeepMs: options.pairResultKeepMs, onPairingRefused: options.onPairingRefused });
 	const addr = await gateway.start({ host: options.host ?? "127.0.0.1", port: 0 });
 	const base = `https://127.0.0.1:${addr.port}`;
 	const fetch = pinnedFetch(gateway.pin());
@@ -288,8 +289,12 @@ async function harness(options: { confirmPairing?: Confirm | null; confirmTimeou
 		await gateway.stop();
 		await new Promise<void>((r) => upstream.close(() => r()));
 	};
-	const pair = async (code: string, origin = base) => fetch(`${origin}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName: "iPhone" }) });
-	return { seen, store, tlsDir, gateway, base, port: addr.port as number, close, pair, upstream, paired, fetch, logs };
+	// The whole pairing, as the phone does it: POST, then poll until the Mac answers.
+	const pair = async (code: string, origin = base) => pairAndPoll(fetch, origin, { code, deviceName: "iPhone" });
+	// The POST only (202 with a pairing id, or a refusal).
+	const startPair = async (code: string, origin = base) => fetch(`${origin}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName: "iPhone" }) });
+	const poll = async (pairingId: string) => fetch(`${base}/phone/v1/pair/${pairingId}`);
+	return { seen, store, tlsDir, gateway, base, port: addr.port as number, close, pair, startPair, poll, upstream, paired, fetch, logs };
 }
 
 test("pairing: one use, no code without a session, wrong code refused", async () => {
@@ -314,9 +319,11 @@ test("pairing: one use, no code without a session, wrong code refused", async ()
 	}
 });
 
-// ─── Item 5: the Mac allows each new phone ───────────────────────────────
+// ─── Item 5: the Mac allows each new phone (poll, like RFC 8628) ─────────
 
-test("pairing: the Mac holds the answer until the user allows the phone", async () => {
+const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+
+test("pairing: the right code gives a pairing id; the phone polls until the user allows it", async () => {
 	let allow!: (value: boolean) => void;
 	const asked: Array<{ name: string; address: string }> = [];
 	const h = await harness({ confirmPairing: (device) => {
@@ -325,18 +332,56 @@ test("pairing: the Mac holds the answer until the user allows the phone", async 
 	} });
 	try {
 		const { code } = h.gateway.startPairing();
-		const answer = h.pair(code);
-		while (!asked.length) await new Promise((r) => setTimeout(r, 5));
+		const start = await h.startPair(code);
+		assert.equal(start.status, 202);
+		const pending = await start.json();
+		assert.equal(pending.status, "pending");
+		assert.match(pending.pairingId, /^[A-Za-z0-9_-]{43}$/);
+		assert.equal(pending.pollAfterMs, PAIR_POLL_MS);
+		assert.equal(pending.expiresInMs, PAIR_CONFIRM_MS);
+		assert.equal(pending.protocol, 3);
+		assert.deepEqual(Object.keys(pending).sort(), ["expiresInMs", "pairingId", "pollAfterMs", "protocol", "status"], "no token before Allow");
+		while (!asked.length) await tick();
 		assert.deepEqual(asked, [{ name: "iPhone", address: "127.0.0.1" }]);
+		assert.equal((await h.startPair(code)).status, 401, "the code is spent once the Mac asks");
+
+		const waiting = await h.poll(pending.pairingId);
+		assert.equal(waiting.status, 202);
+		assert.deepEqual(await waiting.json(), { status: "pending", pollAfterMs: PAIR_POLL_MS });
 		assert.deepEqual(h.store.read().devices, [], "no device before the user allows it");
-		assert.equal((await h.pair(code)).status, 401, "the code is spent while the Mac asks");
+
 		allow(true);
-		const res = await answer;
-		assert.equal(res.status, 200);
-		const body = await res.json();
+		await tick();
+		const done = await h.poll(pending.pairingId);
+		assert.equal(done.status, 200);
+		const body = await done.json();
+		assert.equal(body.status, "paired");
 		assert.equal(body.protocol, 3);
+		assert.match(body.token, /^[A-Za-z0-9_-]{40,}$/);
 		assert.equal(h.store.read().devices.length, 1);
+		assert.equal(h.store.read().devices[0].tokenHash, hashToken(body.token));
 		assert.deepEqual(h.paired.map((d) => d.name), ["iPhone"]);
+
+		const again = await h.poll(pending.pairingId);
+		assert.equal(again.status, 404, "the token is given one time");
+		assert.deepEqual(await again.json(), { error: "This pairing is not known or has ended. Show a new QR code on the Mac." });
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: an unknown or malformed pairing id gives 404 and never pairs", async () => {
+	const h = await harness();
+	try {
+		for (const id of ["x".repeat(43), "short", "a/b", "a%20b", "x".repeat(44)]) {
+			const res = await h.poll(id);
+			assert.equal(res.status, 404, id);
+		}
+		// The URL parser resolves "%2e%2e" to "/phone/v1/": not a pairing, so the token check answers.
+		assert.equal((await h.poll("%2e%2e")).status, 401);
+		const res = await h.fetch(`${h.base}/phone/v1/pair/${"y".repeat(43)}`, { method: "POST" });
+		assert.equal(res.status, 401, "only GET polls a pairing; any other method needs a token");
+		assert.deepEqual(h.store.read().devices, []);
 	} finally {
 		await h.close();
 	}
@@ -353,7 +398,7 @@ test("pairing: a phone that the user does not allow gets 403 and no token", asyn
 		assert.deepEqual(h.store.read().devices, []);
 		assert.deepEqual(h.paired, []);
 		assert.deepEqual(refused, [{ name: "iPhone", reason: "denied" }]);
-		assert.equal((await h.pair(code)).status, 401, "the code is spent");
+		assert.equal((await h.startPair(code)).status, 401, "the code is spent");
 	} finally {
 		await h.close();
 	}
@@ -383,11 +428,29 @@ test("pairing: no answer on the Mac in time gives 408 and closes the prompt", as
 	}
 });
 
-test("pairing: a phone that leaves while the Mac asks closes the prompt; a late Allow adds nothing", async () => {
+test("pairing: a short network gap while the phone polls does not end the pairing", async () => {
+	let allow!: (value: boolean) => void;
+	const h = await harness({ pairGoneMs: 200, confirmPairing: () => new Promise<boolean>((r) => (allow = r)) });
+	try {
+		const { code } = h.gateway.startPairing();
+		const { pairingId } = await (await h.startPair(code)).json();
+		await tick(120); // no poll for a while, but less than pairGoneMs
+		assert.equal((await h.poll(pairingId)).status, 202);
+		await tick(120);
+		allow(true);
+		await tick();
+		assert.equal((await h.poll(pairingId)).status, 200, "the pairing survived the gaps");
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: a phone that stops polling closes the prompt; a late Allow adds nothing", async () => {
 	const refused: Array<{ name: string; reason: string }> = [];
 	let allow!: (value: boolean) => void;
 	let seenSignal = null as AbortSignal | null;
 	const h = await harness({
+		pairGoneMs: 40,
 		confirmPairing: (_device, signal) => {
 			seenSignal = signal;
 			return new Promise<boolean>((r) => (allow = r));
@@ -396,15 +459,28 @@ test("pairing: a phone that leaves while the Mac asks closes the prompt; a late 
 	});
 	try {
 		const { code } = h.gateway.startPairing();
-		const controller = new AbortController();
-		const answer = h.fetch(`${h.base}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName: "iPhone" }), signal: controller.signal });
-		while (!seenSignal) await new Promise((r) => setTimeout(r, 5));
-		controller.abort();
-		await assert.rejects(answer);
-		while (!seenSignal!.aborted) await new Promise((r) => setTimeout(r, 5));
+		const { pairingId } = await (await h.startPair(code)).json();
+		while (!seenSignal?.aborted) await tick();
 		allow(true);
-		await new Promise((r) => setTimeout(r, 20));
+		await tick(20);
+		assert.equal((await h.poll(pairingId)).status, 404);
 		assert.deepEqual(h.store.read().devices, [], "no token for a phone that left");
+		assert.deepEqual(refused, [{ name: "iPhone", reason: "left" }]);
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: an allowed phone that never collects its token gets no device", async () => {
+	const refused: Array<{ name: string; reason: string }> = [];
+	const h = await harness({ pairGoneMs: 10_000, pairResultKeepMs: 40, confirmPairing: async () => true, onPairingRefused: (info) => refused.push(info) });
+	try {
+		const { code } = h.gateway.startPairing();
+		const { pairingId } = await (await h.startPair(code)).json();
+		await tick(100);
+		assert.equal((await h.poll(pairingId)).status, 404);
+		assert.deepEqual(h.store.read().devices, []);
+		assert.deepEqual(h.paired, []);
 		assert.deepEqual(refused, [{ name: "iPhone", reason: "left" }]);
 	} finally {
 		await h.close();
@@ -440,19 +516,19 @@ test("pairing: with no way to ask, the gateway allows no phone", async () => {
 
 test("pairing: a gateway stopped while the Mac asks adds no device", async () => {
 	let allow!: (value: boolean) => void;
-	let asked = false;
-	const h = await harness({ confirmPairing: () => {
-		asked = true;
+	let seenSignal = null as AbortSignal | null;
+	const h = await harness({ confirmPairing: (_device, signal) => {
+		seenSignal = signal;
 		return new Promise<boolean>((r) => (allow = r));
 	} });
 	try {
 		const { code } = h.gateway.startPairing();
-		const answer = h.pair(code).catch(() => null);
-		while (!asked) await new Promise((r) => setTimeout(r, 5));
+		await h.startPair(code);
+		while (!seenSignal) await tick();
 		await h.gateway.stop();
+		assert.equal(seenSignal!.aborted, true, "the prompt is closed");
 		allow(true);
-		await answer;
-		await new Promise((r) => setTimeout(r, 20));
+		await tick(20);
 		assert.deepEqual(h.store.read().devices, []);
 	} finally {
 		await h.close();
