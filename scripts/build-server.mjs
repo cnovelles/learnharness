@@ -14,6 +14,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { validateCorePackages } from "./build-core-plugins.mjs";
 import { buildPluginAuthoring } from "./build-plugin-authoring.mjs";
+import { findPayloadLeaks } from "./lib/payload-guard.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const STANDALONE = path.join(ROOT, ".next", "standalone");
@@ -91,7 +92,10 @@ buildPluginAuthoring({ root: ROOT, standalone: true });
 // generic dist/** earlier broke pi-ai / pi-agent-core's runtime dist/.
 // Never touch ROOT/dist or ROOT/node_modules/electron (the running app
 // and the build runtime); native canvas/resvg packages stay untouched.
-for (const extra of ["plugins", "dist", "dist-personal", path.join("node_modules", "electron")]) {
+// tests/ (security follow-up 2, 0.9.0): the repo test suite and its fixtures,
+// including a test TLS key. Only the root folder goes: the authoring bundle
+// keeps the tests of its example plugins on purpose.
+for (const extra of ["plugins", "dist", "dist-personal", "tests", path.join("node_modules", "electron")]) {
 	const target = path.join(STANDALONE, extra);
 	if (exists(target)) {
 		fs.rmSync(target, { recursive: true, force: true });
@@ -113,6 +117,15 @@ for (const asset of [
 		console.error(`[build-server] prompt asset missing from the trace: ${asset}`);
 		process.exit(1);
 	}
+}
+
+// 4) Safety: no repo tests/ and no *.pem file (a key or certificate) may
+//    ship. Runs last, so it also covers the files that steps 1-2 copied in.
+const leaks = findPayloadLeaks(STANDALONE);
+if (leaks.length) {
+	console.error(`[build-server] REFUSING: standalone contains files that must not ship: ${leaks.join(", ")}`);
+	console.error("             Remove them in step 2c or exclude them in next.config.ts.");
+	process.exit(1);
 }
 
 console.log("[build-server] server payload ready:", STANDALONE);

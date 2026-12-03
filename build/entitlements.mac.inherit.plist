@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Hardened-runtime entitlements for every helper and nested binary
+	     (OrbiTutor Helper*.app, chrome_crashpad_handler). Without this file,
+	     electron-builder uses its template, which also adds
+	     cs.disable-library-validation and cs.allow-unsigned-executable-memory.
+	     Those two let a helper load a library that the team did not sign and
+	     map unsigned executable memory (docs/fork-releases.md, security
+	     follow-up 1).
+	     - allow-jit: V8 in the renderer and GPU helpers needs it. It is the
+	       one entitlement that @electron/osx-sign gives those helpers.
+	     The server, the native modules and the browser service run on the
+	     main binary (process.execPath), so build/entitlements.mac.plist
+	     applies to them. Keep this list as short as possible.
+	     scripts/fork-mac-release.mjs check refuses an app whose helpers have
+	     the two weak keys. -->
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+</dict>
+</plist>
