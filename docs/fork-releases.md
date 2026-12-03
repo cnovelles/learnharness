@@ -56,6 +56,17 @@ Known risk (accepted by the owner on 2026-11-30): `release.yml` (from upstream) 
 - The macOS job of `release.yml` needs a Developer ID certificate and notarization secrets on GitHub. The fork does not put them there. The Mac apps are signed and notarized on the maintainer's Mac (see "Build and sign the installers by hand").
 - An auto-update needs the `latest*.yml` feeds and the ZIP (Mac) in the release. A release without them gives an updater log line, and the app keeps working.
 
+### Status of 0.8.0 (2026-12-03)
+
+The 0.8.0 installers were signed, uploaded and published for a short time on 2026-12-03, then put back to a draft. The owner decision: no public desktop release before these steps are done.
+
+1. Fix the security follow-ups below (items 1–7).
+2. Finish the rebrand (issue 22, phase G): choose the final repo names and rename the repos.
+3. Set `publish.owner` and `publish.repo` in `electron-builder.yml` to the final names. A packaged app keeps the names of its build in `Resources/app-update.yml` and asks only that repo for updates.
+4. Release 0.9.0 with the steps in "Build and sign the installers by hand". The phone repo PR #37 removed the 0.8.0 website downloads; revert that change and change the links to 0.9.0.
+
+Keep the `v0.8.0` tag and the draft. The ruleset blocks a tag deletion, and a version that was never public is harmless. Do not publish the 0.8.0 draft again.
+
 ## Build and sign the installers by hand
 
 Owner decisions (2026-12-02): the Developer ID certificate stays in the login keychain of the maintainer's Mac. It does not go to GitHub. The Windows installer ships unsigned, with a note on the website.
@@ -116,7 +127,7 @@ The script signs, notarizes and staples each app and each DMG. Stapling changes 
 - The payload: no `.env`, keys or real data, and no home folder path in `Resources/server/standalone/server.js`.
 - The draft: `gh release view v<version> --repo cnovelles/learnharness --json assets` lists every file, and each feed names only uploaded files. `scripts/verify-release.ts` expects upstream's 11 files (arm64 only), so it does not fit a fork release with the Intel files.
 
-### Security follow-ups (owner: fix before or in 0.9.0)
+### Security follow-ups (owner: fix before 0.9.0)
 
 Found during the 0.8.0 build (2026-12-03). The owner takes security seriously: fix both items in the next release, and check them in each later release. Each item changes the build, so each needs a new build, the packaged smoke tests and a test of the real app on a Mac (sandbox data, see `npm run desktop:sandbox`).
 
