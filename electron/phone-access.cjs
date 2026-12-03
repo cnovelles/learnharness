@@ -104,7 +104,7 @@ function checkFolderAction(body) {
  * To add, change or remove a phone write, change this table only. The
  * gateway reads the body (at most `maxBytes`), parses it as JSON, calls
  * `check` and `limit`, and sends the checked body to the server. Audit:
- * learnharness-mobile docs/TRANSPORT-SECURITY.md "Gateway writes" (D-015).
+ * orbitutor-mobile docs/TRANSPORT-SECURITY.md "Gateway writes" (D-015).
  */
 const PHONE_WRITES = [
 	{

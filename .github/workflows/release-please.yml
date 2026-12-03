@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   release-please:
-    if: github.repository == 'cnovelles/learnharness'
+    if: github.repository == 'cnovelles/orbitutor'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
