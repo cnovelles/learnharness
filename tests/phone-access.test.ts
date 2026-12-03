@@ -361,7 +361,7 @@ test("pairing: a phone that the user does not allow gets 403 and no token", asyn
 
 test("pairing: no answer on the Mac in time gives 408 and closes the prompt", async () => {
 	const refused: Array<{ name: string; reason: string }> = [];
-	let seenSignal: AbortSignal | null = null;
+	let seenSignal = null as AbortSignal | null;
 	const h = await harness({
 		confirmTimeoutMs: 50,
 		confirmPairing: (_device, signal) => {
@@ -386,7 +386,7 @@ test("pairing: no answer on the Mac in time gives 408 and closes the prompt", as
 test("pairing: a phone that leaves while the Mac asks closes the prompt; a late Allow adds nothing", async () => {
 	const refused: Array<{ name: string; reason: string }> = [];
 	let allow!: (value: boolean) => void;
-	let seenSignal: AbortSignal | null = null;
+	let seenSignal = null as AbortSignal | null;
 	const h = await harness({
 		confirmPairing: (_device, signal) => {
 			seenSignal = signal;
