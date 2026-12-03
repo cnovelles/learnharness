@@ -143,6 +143,8 @@ Found during the 0.8.0 build (2026-12-03). The owner takes security seriously: f
    - Check: no `tests/` folder and no `*.pem` file under `Resources/server/standalone/`. Add the check to `scripts/fork-mac-release.mjs check` and to `build-server.mjs`.
    - **Fixed in 0.9.0** (PR #14). `scripts/build-server.mjs` removes `tests/` in step 2c. A new step 4 stops the build if the payload has a `tests/` folder or a `*.pem` file (`scripts/lib/payload-guard.mjs`). `scripts/fork-mac-release.mjs check` runs the same guard on `Resources/server/standalone/` of each app. A local build (2026-12-03) has a clean payload, and the 0.8.0 app fails the check.
 
+Seen once during the local test (2026-12-03, Intel Mac, x64): `scripts/smoke-demo-runtime.mjs --browser` failed 5 of 5 runs at its last step with "browser-service did not exit after IPC disconnect". The demo part passed. The signed 0.8.0 app failed in the same way, so the fixes above do not cause it. Some hours later, the same scripts and the same two apps passed 24 of 24 runs, also under full CPU load. The cause is not known. If it occurs again, keep the Mac in that state and look at the helper process before the smoke script stops it.
+
 #### Phone access hardening (low risk)
 
 A review of phone access (`electron/phone-access.cjs`) on 2026-12-03 found no open hole. Phone access is off by default. It uses HTTPS with a pinned key, a 32-byte token for each device, a route allowlist and a per-launch secret to the loopback server. The items below are extra layers. They do not block a release. Fix them in a later release, each with a test in `tests/phone-access*.test.ts`.
