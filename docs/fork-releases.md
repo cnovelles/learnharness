@@ -127,6 +127,21 @@ Found during the 0.8.0 build (2026-12-03). The owner takes security seriously: f
    - Fix: add `tests` to the build-only paths that `scripts/build-server.mjs` removes after the trace (step 2c, next to `plugins` and `dist`), or exclude `tests/**` in `outputFileTracingExcludes` in `next.config.ts`. Then run the server and packaged smoke tests.
    - Check: no `tests/` folder and no `*.pem` file under `Resources/server/standalone/`. Add the check to `scripts/fork-mac-release.mjs check` and to `build-server.mjs`.
 
+#### Phone access hardening (low risk)
+
+A review of phone access (`electron/phone-access.cjs`) on 2026-12-03 found no open hole. Phone access is off by default. It uses HTTPS with a pinned key, a 32-byte token for each device, a route allowlist and a per-launch secret to the loopback server. The items below are extra layers. They do not block a release. Fix them in a later release, each with a test in `tests/phone-access*.test.ts`.
+
+3. **The gateway listens on all networks.** `start()` binds `0.0.0.0`, so a device on a public Wi-Fi network can reach `/phone/v1/pair` when phone access is on. It still needs the code or a token.
+   - Fix: let the user choose the network (home LAN or Tailscale only), or bind only to the private and Tailscale interface addresses. Show a warning in the phone access window when the Mac is on a network that is not known.
+4. **A device on the network can cancel a pairing.** Ten wrong codes from any address cancel the active code (`FAILED_PAIR_LIMIT`). This blocks pairing but gives no access.
+   - Fix: count the failures for each remote address, and cancel the code only after failures from many addresses or a higher total.
+5. **The QR code gives access for 5 minutes.** A person who sees the QR code (a photo, a screenshot or a screen share) can pair in that time. The "copy pairing" button puts the code on the clipboard, and Universal Clipboard can sync it to other Apple devices.
+   - Fix: show a prompt on the Mac ("Allow <device name>?") before a new device gets its token. Clear the clipboard when the pairing ends.
+6. **`safePath` does not decode the path first.** It refuses a literal `..` or `//`, but not `%2e%2e`. The chat store refuses such ids now (`src/store/chats.ts`, `chatFile`), so this is a missing second layer only.
+   - Fix: decode the path once with `decodeURIComponent` (refuse it if the decode fails), then refuse `..`, `//`, `\` and control characters.
+7. **Device tokens never expire.** A lost phone keeps access until the user removes it on the Mac.
+   - Fix: show "last seen" in the device list, and expire a token that is not used for a set time (for example 90 days). The phone then asks the user to pair again.
+
 ## Upstream syncs
 
 Upstream also uses `v<version>` tags, and its numbers are different from the fork numbers. Thus a local clone must store upstream tags under `upstream/` (for example `upstream/v0.7.0`), so that they do not collide with fork tags of the same name:
