@@ -16,7 +16,7 @@ const QRCodeSVG = require("qrcode/lib/renderer/svg-tag");
 function qrSVG(payload) {
 	return QRCodeSVG.render(QRCodeCore.create(payload, { errorCorrectionLevel: "M" }), { margin: 1 });
 }
-const { createPhoneAccessStore, createPhoneGateway } = require("./phone-access.cjs");
+const { createPhoneAccessStore, createPhoneGateway, TOKEN_IDLE_EXPIRY_MS } = require("./phone-access.cjs");
 
 /** How often the open window checks the addresses (Tailscale on or off). */
 const ADDRESS_CHECK_MS = 5000;
@@ -59,7 +59,8 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 			error: lastError,
 			addresses: addresses.map((a) => ({ ...a, url: `https://${a.address}:${state.port}` })),
 			tailscale: addresses.some((a) => a.kind === "tailscale"),
-			devices: state.devices.map(({ id, name, createdAt, lastSeenAt, tailscale }) => ({ id, name, createdAt, lastSeenAt, tailscale })),
+			expiryDays: Math.round(TOKEN_IDLE_EXPIRY_MS / 86400000),
+			devices: gateway.devices().map(({ id, name, createdAt, lastSeenAt, tailscale }) => ({ id, name, createdAt, lastSeenAt, tailscale })),
 		};
 	}
 

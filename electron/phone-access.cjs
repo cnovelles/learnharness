@@ -37,6 +37,9 @@ const MAX_BODY_BYTES = 26 * 1024 * 1024;
  * valid for other devices. */
 const FAILED_PAIR_LIMIT = 10;
 const LAST_SEEN_SAVE_MS = 60 * 1000;
+/** A device token that is not used for this time expires: the gateway
+ * removes the device, and the phone gets 401 ("pair again"). */
+const TOKEN_IDLE_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
 const DESKTOP_HEADER = "x-orbitutor-desktop";
 /** 2: HTTPS with the SPKI pin in the pairing payload (1 was plain HTTP). */
 const PROTOCOL = 2;
@@ -335,6 +338,23 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 		certificate = { key: loaded.key, cert: loaded.cert, pin: loaded.pin };
 	}
 
+	/** True when the device was not used for TOKEN_IDLE_EXPIRY_MS. A device
+	 * with no valid date counts as expired. */
+	function expired(device, t = now()) {
+		const last = Date.parse(device.lastSeenAt ?? device.createdAt ?? "");
+		return !Number.isFinite(last) || t - last > TOKEN_IDLE_EXPIRY_MS;
+	}
+
+	/** Remove the expired devices. Returns the devices that stay. */
+	function pruneExpired() {
+		const t = now();
+		const state = store.read();
+		const gone = state.devices.filter((d) => expired(d, t));
+		if (gone.length === 0) return state.devices;
+		for (const device of gone) revoke(device.id, "expired");
+		return store.read().devices;
+	}
+
 	function authenticate(req) {
 		const header = req.headers.authorization ?? "";
 		const match = /^Bearer ([A-Za-z0-9_-]{20,})$/.exec(header);
@@ -342,6 +362,10 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 		const hash = hashToken(match[1]);
 		const device = store.read().devices.find((d) => safeEqualHex(d.tokenHash, hash));
 		if (!device) return null;
+		if (expired(device)) {
+			revoke(device.id, "expired");
+			return null;
+		}
 		const last = lastSeenSaved.get(device.id) ?? 0;
 		if (now() - last > LAST_SEEN_SAVE_MS) {
 			lastSeenSaved.set(device.id, now());
@@ -583,6 +607,7 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 		const listenPort = port ?? store.read().port ?? DEFAULT_PORT;
 		try {
 			loadCertificate();
+			pruneExpired();
 		} catch (err) {
 			return Promise.reject(err);
 		}
@@ -616,7 +641,8 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 		return new Promise((resolve) => srv.close(() => resolve()));
 	}
 
-	function revoke(deviceId) {
+	/** @param {"removed" | "expired"} [reason] */
+	function revoke(deviceId, reason = "removed") {
 		store.update((state) => ({ ...state, devices: state.devices.filter((d) => d.id !== deviceId) }));
 		// Close what the device still has open (event and turn streams), on
 		// both sides. Its token already fails every new request.
@@ -627,10 +653,11 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 			res.destroy();
 		}
 		lastSeenSaved.delete(deviceId);
-		log(`phone access: revoked ${deviceId}${open?.size ? ` and closed ${open.size} open request(s)` : ""}`);
+		const what = reason === "expired" ? `removed ${deviceId}: its token expired (not used for ${TOKEN_IDLE_EXPIRY_MS / 86400000} days)` : `revoked ${deviceId}`;
+		log(`phone access: ${what}${open?.size ? ` and closed ${open.size} open request(s)` : ""}`);
 	}
 
-	return { start, stop, startPairing, cancelPairing, pairingPayload, addresses, revoke, running: () => server !== null, address: () => server?.address() ?? null, pin: () => certificate?.pin ?? null };
+	return { start, stop, startPairing, cancelPairing, pairingPayload, addresses, revoke, devices: pruneExpired, running: () => server !== null, address: () => server?.address() ?? null, pin: () => certificate?.pin ?? null };
 }
 
 module.exports = {
@@ -645,5 +672,6 @@ module.exports = {
 	hashToken,
 	DEFAULT_PORT,
 	PAIRING_TTL_MS,
+	TOKEN_IDLE_EXPIRY_MS,
 	PROTOCOL,
 };

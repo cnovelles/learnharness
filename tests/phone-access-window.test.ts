@@ -83,6 +83,20 @@ function setup(options: { networkInterfaces?: () => Record<string, any[]>; addre
 	return { fake, access, win, phone, call: (channel: string, ...args: unknown[]) => fake.invoke(channel, win.webContents, ...args) };
 }
 
+test("the device list leaves out a device that was not used for 30 days", async () => {
+	const { call, access } = setup();
+	const old = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString();
+	const fresh = new Date().toISOString();
+	access.store.update((s: any) => ({ ...s, devices: [
+		{ id: "dev_old", name: "Old", tokenHash: "aa", createdAt: old, lastSeenAt: old },
+		{ id: "dev_new", name: "New", tokenHash: "bb", createdAt: old, lastSeenAt: fresh },
+	] }));
+	const state = await call("lh:phone:state");
+	assert.deepEqual(state.devices.map((d: any) => [d.id, d.lastSeenAt]), [["dev_new", fresh]]);
+	assert.equal(state.expiryDays, 30);
+	await access.stop();
+});
+
 test("calls from another webContents are refused", async () => {
 	const { fake, access } = setup();
 	const other = { send: () => {} };

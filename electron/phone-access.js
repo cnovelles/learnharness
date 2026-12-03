@@ -61,7 +61,10 @@ function render(state) {
 			const seen = document.createElement("div");
 			seen.className = "small";
 			text(seen, `Paired ${fmt(d.createdAt)} · last seen ${fmt(d.lastSeenAt)}`);
-			info.append(name, seen);
+			const expiry = document.createElement("div");
+			expiry.className = "small";
+			text(expiry, `Removed if not used for ${state.expiryDays} days.`);
+			info.append(name, seen, expiry);
 			// The phone got no Tailscale address when it paired.
 			if (d.tailscale === false) {
 				const lan = document.createElement("div");

@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { PinMismatchError, pinnedFetch } from "./helpers/pinned-fetch.ts";
 
 const require = createRequire(import.meta.url);
-const { createPhoneAccessStore, createPhoneGateway, phoneRouteAllowed, phoneWriteFor, checkFolderAction, reachableAddresses, hashToken, PAIRING_TTL_MS, PROTOCOL, MAX_FOLDERS, MAX_FOLDER_TEXT } = require("../electron/phone-access.cjs");
+const { createPhoneAccessStore, createPhoneGateway, phoneRouteAllowed, phoneWriteFor, checkFolderAction, reachableAddresses, hashToken, PAIRING_TTL_MS, TOKEN_IDLE_EXPIRY_MS, PROTOCOL, MAX_FOLDERS, MAX_FOLDER_TEXT } = require("../electron/phone-access.cjs");
 const { createCertificate, loadOrCreateCertificate, spkiPin, checkPair } = require("../electron/phone-access-tls.cjs");
 
 
@@ -366,6 +366,54 @@ test("ping answers a paired phone; a revoked phone is refused", async () => {
 		assert.equal((await h.fetch(`${h.base}/phone/v1/ping`, { headers: { authorization: `Bearer ${token}` } })).status, 401);
 	} finally {
 		await h.close();
+	}
+});
+
+test("a token not used for 30 days expires: 401, and the device is removed", async () => {
+	let t = Date.parse("2026-12-01T00:00:00Z");
+	const h = await harness({ now: () => t });
+	try {
+		assert.equal(TOKEN_IDLE_EXPIRY_MS, 30 * 24 * 60 * 60 * 1000);
+		const token = await pairedToken(h);
+		const ping = () => h.fetch(`${h.base}/phone/v1/ping`, { headers: { authorization: `Bearer ${token}` } });
+		// Each use moves the expiry forward.
+		t += TOKEN_IDLE_EXPIRY_MS - 60_000;
+		assert.equal((await ping()).status, 200, "used one minute before the expiry");
+		t += TOKEN_IDLE_EXPIRY_MS - 60_000;
+		assert.equal((await ping()).status, 200, "the last use started a new 30 days");
+		t += TOKEN_IDLE_EXPIRY_MS + 1;
+		const expired = await ping();
+		assert.equal(expired.status, 401);
+		assert.deepEqual(await expired.json(), { error: "This phone is not paired, or its pairing was removed." });
+		assert.deepEqual(h.store.read().devices, [], "the expired device is removed");
+		assert.ok(h.logs.some((line) => /expired/.test(line)));
+	} finally {
+		await h.close();
+	}
+});
+
+test("expired devices are removed when the gateway starts and when the list is read", async () => {
+	const t = Date.parse("2026-12-01T00:00:00Z");
+	const storeFile = tempFile();
+	const store = createPhoneAccessStore(storeFile);
+	const tlsDir = path.join(path.dirname(storeFile), "tls");
+	loadOrCreateCertificate(tlsDir); // a new certificate would remove every device
+	const old = new Date(t - TOKEN_IDLE_EXPIRY_MS - 1).toISOString();
+	const fresh = new Date(t - 1000).toISOString();
+	store.write({ version: 1, enabled: true, port: 0, devices: [
+		{ id: "dev_old", name: "Old", tokenHash: hashToken("old"), createdAt: old, lastSeenAt: old },
+		{ id: "dev_new", name: "New", tokenHash: hashToken("new"), createdAt: old, lastSeenAt: fresh },
+		{ id: "dev_nodate", name: "No date", tokenHash: hashToken("x") },
+	] });
+	const gateway = createPhoneGateway({ store, tlsDir, target: () => ({ url: "http://127.0.0.1:1" }), now: () => t });
+	await gateway.start({ host: "127.0.0.1", port: 0 });
+	try {
+		assert.deepEqual(store.read().devices.map((d: any) => d.id), ["dev_new"], "a device with no valid date counts as expired");
+		store.update((s: any) => ({ ...s, devices: [...s.devices, { id: "dev_old2", name: "Old 2", tokenHash: hashToken("old2"), createdAt: old, lastSeenAt: old }] }));
+		assert.deepEqual(gateway.devices().map((d: any) => d.id), ["dev_new"]);
+		assert.deepEqual(store.read().devices.map((d: any) => d.id), ["dev_new"]);
+	} finally {
+		await gateway.stop();
 	}
 });
 
