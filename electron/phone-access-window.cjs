@@ -34,12 +34,12 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 		if (win && !win.isDestroyed()) win.webContents.send("lh:phone:paired", { name: device.name });
 		push();
 	};
-	// Wrong codes cancelled the active code: the QR code on screen is dead.
-	const onPairingCancelled = () => {
-		currentPayload = null;
-		if (win && !win.isDestroyed()) win.webContents.send("lh:phone:pair-cancelled");
+	// One address sent too many wrong codes. The QR code stays valid for
+	// other devices; the window shows a note.
+	const onPairingBlocked = ({ address }) => {
+		if (win && !win.isDestroyed()) win.webContents.send("lh:phone:pair-blocked", { address });
 	};
-	const gateway = createPhoneGateway({ store, target, tlsDir, info, log, onPaired, onPairingCancelled, networkInterfaces });
+	const gateway = createPhoneGateway({ store, target, tlsDir, info, log, onPaired, onPairingBlocked, networkInterfaces });
 	// While the window is open: push a new state when the addresses change.
 	let addressTimer = null;
 	let lastAddresses = "";

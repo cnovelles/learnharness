@@ -176,7 +176,7 @@ test("a phone that pairs makes the window drop the spent code and list the devic
 	await access.stop();
 });
 
-test("wrong codes that cancel the code make the window drop the dead QR code", async () => {
+test("an address blocked for wrong codes is shown in the window; the QR code stays valid", async () => {
 	const { call, fake, access, phone } = setup();
 	await call("lh:phone:set-enabled", true);
 	await call("lh:phone:pair");
@@ -185,8 +185,9 @@ test("wrong codes that cancel the code make the window drop the dead QR code", a
 	for (let i = 0; i < 10; i++) {
 		await phone(`https://127.0.0.1:${port}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: `wrong-${i}` }) });
 	}
-	assert.ok(fake.sent.some((m) => m.channel === "lh:phone:pair-cancelled"));
-	assert.deepEqual(await call("lh:phone:copy-pairing"), { error: "Show a new QR code first." });
+	assert.deepEqual(fake.sent.filter((m) => m.channel === "lh:phone:pair-blocked").map((m) => m.value), [{ address: "127.0.0.1" }]);
+	assert.ok(!fake.sent.some((m) => m.channel === "lh:phone:pair-cancelled"));
+	assert.deepEqual(await call("lh:phone:copy-pairing"), { ok: true }, "the code is still valid for other devices");
 	await access.stop();
 });
 

@@ -194,7 +194,7 @@ test("addresses list Tailscale first and skip loopback and IPv6", () => {
 
 interface Seen { method: string; url: string; headers: http.IncomingHttpHeaders; body: string }
 
-async function harness(options: { now?: () => number; upstream?: http.RequestListener; onPairingCancelled?: (reason: string) => void; networkInterfaces?: () => Record<string, any[]>; writeBodyTimeoutMs?: number } = {}) {
+async function harness(options: { host?: string; now?: () => number; upstream?: http.RequestListener; onPairingBlocked?: (info: { address: string }) => void; networkInterfaces?: () => Record<string, any[]>; writeBodyTimeoutMs?: number } = {}) {
 	const seen: Seen[] = [];
 	const upstream = http.createServer(options.upstream ?? ((req, res) => {
 		const chunks: Buffer[] = [];
@@ -212,8 +212,8 @@ async function harness(options: { now?: () => number; upstream?: http.RequestLis
 	const paired: Array<{ id: string; name: string }> = [];
 	const tlsDir = path.join(path.dirname(storeFile), "tls");
 	const logs: string[] = [];
-	const gateway = createPhoneGateway({ store, tlsDir, log: (line: string) => logs.push(line), target: () => ({ url: upstreamURL, secret: SECRET }), info: { name: "test-mac", version: "0.0.0" }, now: options.now, onPaired: (d: { id: string; name: string }) => paired.push(d), onPairingCancelled: options.onPairingCancelled, networkInterfaces: options.networkInterfaces, writeBodyTimeoutMs: options.writeBodyTimeoutMs });
-	const addr = await gateway.start({ host: "127.0.0.1", port: 0 });
+	const gateway = createPhoneGateway({ store, tlsDir, log: (line: string) => logs.push(line), target: () => ({ url: upstreamURL, secret: SECRET }), info: { name: "test-mac", version: "0.0.0" }, now: options.now, onPaired: (d: { id: string; name: string }) => paired.push(d), onPairingBlocked: options.onPairingBlocked, networkInterfaces: options.networkInterfaces, writeBodyTimeoutMs: options.writeBodyTimeoutMs });
+	const addr = await gateway.start({ host: options.host ?? "127.0.0.1", port: 0 });
 	const base = `https://127.0.0.1:${addr.port}`;
 	const fetch = pinnedFetch(gateway.pin());
 	const close = async () => {
@@ -221,8 +221,8 @@ async function harness(options: { now?: () => number; upstream?: http.RequestLis
 		await gateway.stop();
 		await new Promise<void>((r) => upstream.close(() => r()));
 	};
-	const pair = async (code: string) => fetch(`${base}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName: "iPhone" }) });
-	return { seen, store, tlsDir, gateway, base, close, pair, upstream, paired, fetch, logs };
+	const pair = async (code: string, origin = base) => fetch(`${origin}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName: "iPhone" }) });
+	return { seen, store, tlsDir, gateway, base, port: addr.port as number, close, pair, upstream, paired, fetch, logs };
 }
 
 test("pairing: one use, no code without a session, wrong code refused", async () => {
@@ -259,17 +259,25 @@ test("pairing: an expired code is refused", async () => {
 	}
 });
 
-test("pairing: 10 wrong codes cancel the active code; a new code works at once", async () => {
-	const cancelled: string[] = [];
-	const h = await harness({ onPairingCancelled: (reason: string) => cancelled.push(reason) });
+test("pairing: 10 wrong codes block that address only; the code still pairs from another address", async () => {
+	const blocked: Array<{ address: string }> = [];
+	// "::" takes IPv4 (127.0.0.1) and IPv6 (::1): two remote addresses on one Mac.
+	const h = await harness({ host: "::", onPairingBlocked: (info: { address: string }) => blocked.push(info) });
 	try {
-		const first = h.gateway.startPairing();
+		const { code } = h.gateway.startPairing();
 		for (let i = 0; i < 9; i++) assert.equal((await h.pair(`bad-${i}`)).status, 401);
-		assert.deepEqual(cancelled, [], "9 wrong codes do not cancel");
+		assert.deepEqual(blocked, [], "9 wrong codes do not block");
 		assert.equal((await h.pair("bad-9")).status, 401);
-		assert.deepEqual(cancelled, ["too-many-attempts"]);
-		assert.equal((await h.pair(first.code)).status, 401, "the cancelled code no longer pairs");
-		// No global lockout: a new code starts at zero and pairs at once.
+		assert.deepEqual(blocked, [{ address: "127.0.0.1" }], "the 10th wrong code blocks the address once");
+		const refused = await h.pair(code);
+		assert.equal(refused.status, 429, "a blocked address cannot pair, also with the right code");
+		assert.deepEqual(await refused.json(), { error: "Too many wrong pairing codes came from this device. Show a new QR code on the Mac." });
+		assert.equal((await h.pair("bad-10")).status, 429);
+		assert.equal(blocked.length, 1, "the block is reported one time");
+		// Another address still pairs with the same code.
+		const ok = await h.pair(code, `https://[::1]:${h.port}`);
+		assert.equal(ok.status, 200);
+		// A new code clears the block.
 		const second = h.gateway.startPairing();
 		assert.equal((await h.pair(second.code)).status, 200);
 	} finally {

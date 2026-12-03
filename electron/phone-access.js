@@ -140,10 +140,9 @@ $("copyPairing").addEventListener("click", async () => {
 	setTimeout(() => text($("copyPairing"), "Copy pairing text"), 2000);
 });
 api.onChanged(render);
-api.onPairCancelled(() => {
-	hidePair();
+api.onPairBlocked((info) => {
 	$("pairResult").hidden = false;
-	text($("pairResult"), "Someone entered too many wrong codes, so the code was cancelled. Show a new QR code.");
+	text($("pairResult"), `A device at ${info.address} entered too many wrong codes. It cannot use this code. If this is not your phone, do not trust this network.`);
 });
 api.onPaired((device) => {
 	hidePair();

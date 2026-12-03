@@ -32,7 +32,9 @@ const STORE_VERSION = 1;
 const DEFAULT_PORT = 47821;
 const PAIRING_TTL_MS = 5 * 60 * 1000;
 const MAX_BODY_BYTES = 26 * 1024 * 1024;
-/** Wrong codes allowed against one pairing code. The next one cancels that code. */
+/** Wrong codes that one address can send against one pairing code. After
+ * this many, that address cannot pair with this code (429). The code stays
+ * valid for other devices. */
 const FAILED_PAIR_LIMIT = 10;
 const LAST_SEEN_SAVE_MS = 60 * 1000;
 const DESKTOP_HEADER = "x-orbitutor-desktop";
@@ -209,6 +211,12 @@ function reachableAddresses(interfaces = os.networkInterfaces()) {
 	return out.sort((x, y) => (x.kind === y.kind ? 0 : x.kind === "tailscale" ? -1 : 1));
 }
 
+/** The remote address of a request, with an IPv4-mapped IPv6 address as plain IPv4. */
+function remoteAddress(req) {
+	const address = req.socket?.remoteAddress ?? "";
+	return address.startsWith("::ffff:") && address.includes(".") ? address.slice(7) : address;
+}
+
 function sendJSON(res, status, body) {
 	const text = JSON.stringify(body);
 	res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", "Content-Length": Buffer.byteLength(text) });
@@ -266,18 +274,18 @@ const HOP_HEADERS = new Set(["connection", "keep-alive", "transfer-encoding", "u
  * @param {(line: string) => void} [options.log]
  * @param {() => number} [options.now]
  * @param {(device: {id: string, name: string}) => void} [options.onPaired] called after a phone pairs
- * @param {(reason: "too-many-attempts") => void} [options.onPairingCancelled] called when wrong codes cancel the active code
+ * @param {(info: {address: string}) => void} [options.onPairingBlocked] called when one address sent too many wrong codes
  * @param {() => ReturnType<typeof os.networkInterfaces>} [options.networkInterfaces] the network interfaces (tests replace it)
  * @param {number} [options.writeBodyTimeoutMs] the time a checked write has to send its body (tests make it short)
  */
-function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, now = () => Date.now(), onPaired = () => {}, onPairingCancelled = () => {}, networkInterfaces = () => os.networkInterfaces(), writeBodyTimeoutMs = WRITE_BODY_TIMEOUT_MS }) {
+function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, now = () => Date.now(), onPaired = () => {}, onPairingBlocked = () => {}, networkInterfaces = () => os.networkInterfaces(), writeBodyTimeoutMs = WRITE_BODY_TIMEOUT_MS }) {
 	let server = null;
 	let certificate = null; // {key, cert, pin}, loaded by start()
-	// The active one-use code. `failures` counts wrong codes against THIS code
-	// only: a device on the network can cancel a code, but it cannot block the
-	// next one (a new code starts at zero).
+	// The active one-use code. `failures` counts wrong codes for each remote
+	// address against THIS code only: a device on the network can block only
+	// itself, never the code for other devices (a new code starts at zero).
 	// `tailscale`: the last payload for this code had a Tailscale address.
-	let pairing = null; // {codeHash, expiresAt, failures, tailscale?}
+	let pairing = null; // {codeHash, expiresAt, failures: Map<address, count>, tailscale?}
 	const lastSeenSaved = new Map();
 	const sockets = new Set();
 	// Open proxied requests by device id, so a revoke closes them at once.
@@ -288,7 +296,7 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 
 	function startPairing() {
 		const code = randomToken(18);
-		pairing = { codeHash: hashToken(code), expiresAt: now() + PAIRING_TTL_MS, failures: 0 };
+		pairing = { codeHash: hashToken(code), expiresAt: now() + PAIRING_TTL_MS, failures: new Map() };
 		return { code, expiresAt: pairing.expiresAt };
 	}
 
@@ -355,17 +363,23 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 			return sendJSON(res, err.status ?? 400, { error: err.message });
 		}
 		const code = typeof body.code === "string" ? body.code : "";
-		const valid = pairing && t <= pairing.expiresAt && code.length > 0 && safeEqualHex(pairing.codeHash, hashToken(code));
+		const address = remoteAddress(req);
+		const active = pairing && t <= pairing.expiresAt ? pairing : null;
+		// A blocked address is refused also with the right code.
+		if (active && (active.failures.get(address) ?? 0) >= FAILED_PAIR_LIMIT) {
+			return sendJSON(res, 429, { error: "Too many wrong pairing codes came from this device. Show a new QR code on the Mac." });
+		}
+		const valid = active && code.length > 0 && safeEqualHex(active.codeHash, hashToken(code));
 		if (!valid) {
-			if (pairing && t <= pairing.expiresAt) {
-				pairing.failures += 1;
-				if (pairing.failures >= FAILED_PAIR_LIMIT) {
-					pairing = null;
-					log("phone access: pairing code cancelled after too many wrong codes");
+			if (active) {
+				const failures = (active.failures.get(address) ?? 0) + 1;
+				active.failures.set(address, failures);
+				if (failures === FAILED_PAIR_LIMIT) {
+					log(`phone access: ${address} sent too many wrong pairing codes; it cannot pair with this code`);
 					try {
-						onPairingCancelled("too-many-attempts");
+						onPairingBlocked({ address });
 					} catch (err) {
-						log(`phone access: onPairingCancelled failed: ${err.message}`);
+						log(`phone access: onPairingBlocked failed: ${err.message}`);
 					}
 				}
 			}
