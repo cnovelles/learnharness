@@ -32,6 +32,7 @@ function withPayload(test: (fixture: {
 	try {
 		seedAuthoringReferenceFixture(root);
 		write(path.join("scripts", "build-server.mjs"), source);
+		write(path.join("scripts", "lib", "payload-guard.mjs"), fs.readFileSync(new URL("../scripts/lib/payload-guard.mjs", import.meta.url), "utf8"));
 		write("scripts/build-plugin-authoring.mjs", fs.readFileSync(new URL("../scripts/build-plugin-authoring.mjs", import.meta.url), "utf8"));
 		write("scripts/install-plugin-local.mjs", fs.readFileSync(new URL("../scripts/install-plugin-local.mjs", import.meta.url), "utf8"));
 		write("package.json", JSON.stringify({ version: "0.4.1" }));
@@ -189,6 +190,34 @@ describe("desktop standalone payload", () => {
 				const result = run();
 				assert.equal(result.status, 1, leaked);
 				assert.match(String(result.stderr), /REFUSING/);
+			});
+		}
+	});
+
+	it("removes the traced repo tests/ with its test TLS key, and keeps the repo copy", () => {
+		withPayload(({ root, write, run }) => {
+			for (const file of ["tests/fixtures/security-tls/key.pem", "tests/fixtures/security-tls/cert.pem", "tests/safe-fetch-connector.test.ts"]) {
+				write(file);
+				write(path.join(STANDALONE, file));
+			}
+			const result = run();
+			assert.equal(result.status, 0, String(result.stderr));
+			assert.match(String(result.stdout), /removed build-only payload: tests/);
+			assert.equal(fs.existsSync(path.join(root, STANDALONE, "tests")), false);
+			assert.ok(fs.existsSync(path.join(root, "tests", "fixtures", "security-tls", "key.pem")));
+			// The authoring bundle keeps the tests of its example plugins.
+			assert.ok(fs.existsSync(path.join(root, STANDALONE, "plugin-authoring")));
+		});
+	});
+
+	it("refuses a .pem key or certificate anywhere in the payload", () => {
+		for (const leaked of ["node_modules/some-dep/test/key.pem", "src/server/cert.PEM"]) {
+			withPayload(({ write, run }) => {
+				write(path.join(STANDALONE, leaked));
+				const result = run();
+				assert.equal(result.status, 1, leaked);
+				assert.match(String(result.stderr), /REFUSING: standalone contains files that must not ship/);
+				assert.match(String(result.stderr), new RegExp(leaked.replace(/\./g, "\\.")));
 			});
 		}
 	});

@@ -14,6 +14,8 @@ for (const name of ["chatgpt-credentials.json", "github-copilot-credentials.json
 			copyFileSync(new URL("../scripts/build-server.mjs", import.meta.url), path.join(root, "scripts", "build-server.mjs"));
 			copyFileSync(new URL("../scripts/build-core-plugins.mjs", import.meta.url), path.join(root, "scripts", "build-core-plugins.mjs"));
 			copyFileSync(new URL("../scripts/build-plugin-authoring.mjs", import.meta.url), path.join(root, "scripts", "build-plugin-authoring.mjs"));
+			mkdirSync(path.join(root, "scripts", "lib"));
+			copyFileSync(new URL("../scripts/lib/payload-guard.mjs", import.meta.url), path.join(root, "scripts", "lib", "payload-guard.mjs"));
 			mkdirSync(path.join(root, "src", "core"), { recursive: true });
 			copyFileSync(new URL("../src/core/plugins.ts", import.meta.url), path.join(root, "src", "core", "plugins.ts"));
 			writeFileSync(path.join(root, ".next", "standalone", "server.js"), "// fixture");

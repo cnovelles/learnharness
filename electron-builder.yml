@@ -131,6 +131,11 @@ mac:
     NSMicrophoneUsageDescription: "OrbiTutor uses the microphone only for speech-to-text input into your sessions."
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
+  # Helpers and nested binaries (security follow-up 1, 0.9.0): only
+  # allow-jit. Without this key electron-builder signs them with its template,
+  # which adds disable-library-validation and allow-unsigned-executable-memory.
+  # scripts/fork-mac-release.mjs signs the arm64 app with the same file.
+  entitlementsInherit: build/entitlements.mac.inherit.plist
   # Signing + notarization (flipped 2026-10-08): identity auto-detects the
   # Developer ID Application certificate from the login keychain;
   # notarize: true makes electron-builder sign → submit to Apple's notary
