@@ -19,7 +19,8 @@
 //       One latest-mac.yml for both Macs. electron-updater picks the file
 //       with "arm64" in its name on Apple Silicon and the other on Intel.
 //   node scripts/fork-mac-release.mjs check <file.dmg or .app> ...
-//       The signing checks of each file.
+//       The signing checks of each file. For an .app, also the entitlements
+//       of the app and its helpers, and the server payload.
 //
 // After x64 and arm64, the script also signs, notarizes and staples the DMG,
 // then writes its new size, SHA-512 and blockmap into the update feed.
@@ -32,6 +33,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { findPayloadLeaks } from "./lib/payload-guard.mjs";
 
 export const TEAM_ID = process.env.ORBITUTOR_TEAM_ID || "52B7323R6Q";
 export const NOTARY_PROFILE =
@@ -174,6 +176,93 @@ export function mergeFeeds(x64, arm64) {
   };
 }
 
+/**
+ * Entitlements that weaken the hardened runtime (docs/fork-releases.md,
+ * security follow-up 1). electron-builder's template gives them to every
+ * helper when mac.entitlementsInherit is not set.
+ */
+export const WEAK_ENTITLEMENTS = [
+  "com.apple.security.cs.disable-library-validation",
+  "com.apple.security.cs.allow-unsigned-executable-memory",
+];
+
+/** The entitlement keys whose value is true, from the XML of a plist. */
+export function entitlementKeys(xml) {
+  return [...xml.matchAll(/<key>([^<]+)<\/key>\s*<true\s*\/>/g)].map(
+    (m) => m[1]
+  );
+}
+
+/** The weak entitlements in a plist XML. An empty list means none. */
+export function weakEntitlements(xml) {
+  const keys = entitlementKeys(xml);
+  return WEAK_ENTITLEMENTS.filter((k) => keys.includes(k));
+}
+
+/**
+ * The signed code in an app that carries entitlements: the app itself, each
+ * helper app and nested .app in Contents/Frameworks, and the crashpad
+ * handler of the Electron framework.
+ */
+export function signedCodeItems(app) {
+  const frameworks = path.join(app, "Contents", "Frameworks");
+  const helpers = fs.existsSync(frameworks)
+    ? fs
+        .readdirSync(frameworks)
+        .filter((name) => name.endsWith(".app"))
+        .map((name) => path.join(frameworks, name))
+    : [];
+  const crashpad = path.join(
+    frameworks,
+    "Electron Framework.framework",
+    "Helpers",
+    "chrome_crashpad_handler"
+  );
+  return [app, ...helpers, ...(fs.existsSync(crashpad) ? [crashpad] : [])];
+}
+
+/** Refuse an app if it, a helper or the crashpad handler has a weak entitlement. */
+export function checkEntitlements(app) {
+  const items = signedCodeItems(app);
+  if (items.length < 2) throw new Error(`${app}: no helper apps found`);
+  for (const item of items) {
+    const xml = spawnText("codesign", [
+      "-d",
+      "--entitlements",
+      "-",
+      "--xml",
+      item,
+    ]);
+    if (!xml.includes("<plist"))
+      throw new Error(`${item}: no entitlements: ${xml.trim()}`);
+    const weak = weakEntitlements(xml);
+    if (weak.length)
+      throw new Error(`${item}: weak entitlements: ${weak.join(", ")}`);
+    console.log(
+      `ok entitlements: ${path.relative(path.dirname(app), item)}: ${entitlementKeys(xml).join(", ")}`
+    );
+  }
+}
+
+/** Refuse an app whose server payload holds tests/ or a *.pem file. */
+export function checkPayload(app) {
+  const standalone = path.join(
+    app,
+    "Contents",
+    "Resources",
+    "server",
+    "standalone"
+  );
+  if (!fs.existsSync(path.join(standalone, "server.js")))
+    throw new Error(`${app}: no server payload at ${standalone}`);
+  const leaks = findPayloadLeaks(standalone);
+  if (leaks.length)
+    throw new Error(
+      `${app}: server payload has files that must not ship: ${leaks.join(", ")}`
+    );
+  console.log("ok payload: no tests/ and no *.pem in the server payload");
+}
+
 // ---------------------------------------------------------------------------
 // Commands (they change files and call Apple; the tests cover the parts above)
 
@@ -291,6 +380,8 @@ function check(files, arch) {
     if (file.endsWith(".app")) {
       if (!/flags=0x10000\(runtime\)/.test(out))
         throw new Error(`${file}: no hardened runtime`);
+      checkEntitlements(file);
+      checkPayload(file);
       run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", file]);
       const gate = spawnText("spctl", ["-a", "-vv", "-t", "exec", file]);
       if (!/accepted[\s\S]*source=Notarized Developer ID/.test(gate))
@@ -384,24 +475,24 @@ async function main(argv) {
   }
 }
 
+/** The entitlement files of electron-builder.yml (mac.entitlements, mac.entitlementsInherit). */
+export const MAIN_ENTITLEMENTS = "build/entitlements.mac.plist";
+export const INHERIT_ENTITLEMENTS = "build/entitlements.mac.inherit.plist";
+
 /**
  * Sign a prepackaged app with the same options that electron-builder 26
  * (app-builder-lib/out/mac/MacTargetHelper.js) uses for the x64 build, so the
  * two Mac apps match: build/entitlements.mac.plist for the app itself,
- * electron-builder's template entitlements for every helper and framework,
- * the hardened runtime, and the same skip list. @electron/osx-sign is loaded
- * from app-builder-lib, so it is the copy that electron-builder uses.
+ * build/entitlements.mac.inherit.plist (mac.entitlementsInherit) for every
+ * helper and framework, the hardened runtime, and the same skip list.
+ * @electron/osx-sign is loaded from app-builder-lib, so it is the copy that
+ * electron-builder uses.
  */
 export function signOptions(root, app, id, electronVersion) {
-  const builderRequire = createRequire(
-    require_resolve(root, "app-builder-lib/package.json")
-  );
-  const inherit = path.join(
-    path.dirname(builderRequire.resolve("app-builder-lib/package.json")),
-    "templates",
-    "entitlements.mac.plist"
-  );
-  const main = path.join(root, "build", "entitlements.mac.plist");
+  const main = path.join(root, MAIN_ENTITLEMENTS);
+  const inherit = path.join(root, INHERIT_ENTITLEMENTS);
+  for (const file of [main, inherit])
+    if (!fs.existsSync(file)) throw new Error(`missing ${file}`);
   return {
     identityValidation: false,
     identity: id,
