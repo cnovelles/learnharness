@@ -60,7 +60,7 @@ Known risk (accepted by the owner on 2026-11-30): `release.yml` (from upstream) 
 
 The 0.8.0 installers were signed, uploaded and published for a short time on 2026-12-03, then put back to a draft. The owner decision: no public desktop release before these steps are done.
 
-1. Fix the security follow-ups below (items 1–7).
+1. Fix the security follow-ups below (items 1–7). Items 1 and 2 are fixed (PR #14), except the test of the real app.
 2. Finish the rebrand (issue 22, phase G): choose the final repo names and rename the repos.
 3. Set `publish.owner` and `publish.repo` in `electron-builder.yml` to the final names. A packaged app keeps the names of its build in `Resources/app-update.yml` and asks only that repo for updates.
 4. Release 0.9.0 with the steps in "Build and sign the installers by hand".
@@ -137,9 +137,13 @@ Found during the 0.8.0 build (2026-12-03). The owner takes security seriously: f
 1. **The helper apps have weak entitlements.** `electron-builder.yml` sets `entitlements` (JIT and microphone) only for the main app. electron-builder signs every helper app (`OrbiTutor Helper*.app`, `chrome_crashpad_handler`) with its default template `app-builder-lib/templates/entitlements.mac.plist`. That template adds `com.apple.security.cs.disable-library-validation` and `com.apple.security.cs.allow-unsigned-executable-memory`. These weaken the hardened runtime: a helper can load a library that the team did not sign, and it can map unsigned executable memory. Upstream builds do the same.
    - Fix: add `build/entitlements.mac.inherit.plist` with only the entitlements that the helpers need (start with `com.apple.security.cs.allow-jit`), and set `mac.entitlementsInherit` to it. Test that the server, the native modules (canvas, resvg, PDF), the browser service, the demo helper and speech-to-text still work.
    - Check: `codesign -d --entitlements - "OrbiTutor.app/Contents/Frameworks/OrbiTutor Helper.app"` shows neither of the two keys. Add the check to `scripts/fork-mac-release.mjs check`.
+   - **Fixed in 0.9.0** (PR #14). `build/entitlements.mac.inherit.plist` has only `com.apple.security.cs.allow-jit`, and `mac.entitlementsInherit` points to it. `scripts/fork-mac-release.mjs` signs the helpers with the same file. `check` refuses an app if the app, a helper app or `chrome_crashpad_handler` has one of the two keys. A local build (2026-12-03) shows only `allow-jit` on each helper, and the 0.8.0 app fails the check. The provider and image smoke tests pass. Still to do: test the real app on a Mac with sandbox data (speech-to-text, the browser service and the demo helper).
 2. **Test files ship in the app.** The Next trace copies the repo's `tests/` folder (6.2 MB in 0.8.0) into `Resources/server/standalone/tests/`. It holds a self-signed test TLS key and certificate (`tests/fixtures/security-tls/`, name `research.invalid`) that only `tests/safe-fetch-connector.test.ts` reads. The key gives no access to anything, and it is public in the repo, but a shipped private key is a bad pattern, and it fails secret scans.
    - Fix: add `tests` to the build-only paths that `scripts/build-server.mjs` removes after the trace (step 2c, next to `plugins` and `dist`), or exclude `tests/**` in `outputFileTracingExcludes` in `next.config.ts`. Then run the server and packaged smoke tests.
    - Check: no `tests/` folder and no `*.pem` file under `Resources/server/standalone/`. Add the check to `scripts/fork-mac-release.mjs check` and to `build-server.mjs`.
+   - **Fixed in 0.9.0** (PR #14). `scripts/build-server.mjs` removes `tests/` in step 2c. A new step 4 stops the build if the payload has a `tests/` folder or a `*.pem` file (`scripts/lib/payload-guard.mjs`). `scripts/fork-mac-release.mjs check` runs the same guard on `Resources/server/standalone/` of each app. A local build (2026-12-03) has a clean payload, and the 0.8.0 app fails the check.
+
+Seen once during the local test (2026-12-03, Intel Mac, x64): `scripts/smoke-demo-runtime.mjs --browser` failed 5 of 5 runs at its last step with "browser-service did not exit after IPC disconnect". The demo part passed. The signed 0.8.0 app failed in the same way, so the fixes above do not cause it. Some hours later, the same scripts and the same two apps passed 24 of 24 runs, also under full CPU load. The cause is not known. If it occurs again, keep the Mac in that state and look at the helper process before the smoke script stops it.
 
 #### Phone access hardening (low risk)
 
