@@ -4,9 +4,9 @@ This file is only in the mobile fork (OrbiTutor). Upstream LearnHarness does not
 
 ## The version scheme
 
-- The fork has its own [semver](https://semver.org) line. It does not use the upstream numbers. The first fork version is `0.8.0`. The upstream base of `0.8.0` is OrbiTutor `0.7.0`.
+- The fork has its own [semver](https://semver.org) line. It does not use the upstream numbers. The first fork version is `0.8.0`. The upstream base of `0.8.0` is LearnHarness `0.7.0`.
 - The fork stays on `0.x` until the public launch. The launch release is `1.0.0`.
-- Each release note names its OrbiTutor base, for example "Based on OrbiTutor 0.7.0".
+- Each release note names its upstream LearnHarness base, for example "Based on LearnHarness 0.7.0".
 - The iPhone app (`cnovelles/learnharness-mobile`) has its own version line. The two apps do not share a number. The pairing protocol number (`PROTOCOL` in the phone's `src/lib/pairing.ts`) decides which phone and Mac versions work together.
 - The tag is `v<version>`, for example `v0.8.0`. The release workflow refuses a tag that is not equal to `v` + the `package.json` version.
 
@@ -26,7 +26,7 @@ How the next version comes from the commits (Conventional Commits):
 4. Merge the release PR. release-please then makes the tag and a DRAFT GitHub release (`draft` and `force-tag-creation` in [`release-please-config.json`](../release-please-config.json)). Nothing is public yet.
 5. Build and add the installers to the draft (see "The installers" below). Then publish the draft by hand.
 
-The first release uses `"release-as": "0.8.0"`. After the `0.8.0` release PR merges, remove `release-as` from the config, or each later release stays `0.8.0`. The changelog of `0.8.0` starts at upstream `v0.7.0` (`bootstrap-sha`), so it lists all fork commits.
+The first release used `"release-as": "0.8.0"`. It is removed now, so the commits decide each later version (the next one is `0.9.0`, because the fork has `feat:` commits after `v0.8.0`). Add `release-as` again only to force one version, and remove it after that release. The changelog of `0.8.0` starts at upstream `v0.7.0` (`bootstrap-sha`), so it lists all fork commits.
 
 ## One-time setup
 
@@ -63,7 +63,10 @@ The 0.8.0 installers were signed, uploaded and published for a short time on 202
 1. Fix the security follow-ups below (items 1–7).
 2. Finish the rebrand (issue 22, phase G): choose the final repo names and rename the repos.
 3. Set `publish.owner` and `publish.repo` in `electron-builder.yml` to the final names. A packaged app keeps the names of its build in `Resources/app-update.yml` and asks only that repo for updates.
-4. Release 0.9.0 with the steps in "Build and sign the installers by hand". The phone repo PR #37 removed the 0.8.0 website downloads; revert that change and change the links to 0.9.0.
+4. Release 0.9.0 with the steps in "Build and sign the installers by hand".
+5. In the phone repo, change the website download links and the version badge from 0.8.0 to 0.9.0. Run `node scripts/check-download-links.mjs` after the release is public, then merge and approve the deploy.
+
+The phone repo `master` has the 0.8.0 download section (PR #36), and its links give 404 while 0.8.0 is a draft. Approve no website deploy until step 5 is done.
 
 Keep the `v0.8.0` tag and the draft. The ruleset blocks a tag deletion, and a version that was never public is harmless. Do not publish the 0.8.0 draft again.
 
