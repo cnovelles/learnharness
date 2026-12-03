@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld("phoneAccess", {
 	cancelPair: () => ipcRenderer.invoke("lh:phone:cancel-pair"),
 	copyPairing: () => ipcRenderer.invoke("lh:phone:copy-pairing"),
 	revoke: (deviceId) => ipcRenderer.invoke("lh:phone:revoke", String(deviceId)),
+	trustNetwork: (cidr) => ipcRenderer.invoke("lh:phone:trust-network", String(cidr)),
+	forgetNetwork: (cidr) => ipcRenderer.invoke("lh:phone:forget-network", String(cidr)),
 	onPaired: (cb) => {
 		const listener = (_event, device) => cb(device);
 		ipcRenderer.on("lh:phone:paired", listener);

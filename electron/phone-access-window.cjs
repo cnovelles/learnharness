@@ -59,6 +59,7 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 			error: lastError,
 			addresses: addresses.map((a) => ({ ...a, url: `https://${a.address}:${state.port}` })),
 			tailscale: addresses.some((a) => a.kind === "tailscale"),
+			trustedNetworks: state.trustedNetworks.map(({ cidr, trustedAt }) => ({ cidr, trustedAt })),
 			expiryDays: Math.round(TOKEN_IDLE_EXPIRY_MS / 86400000),
 			devices: gateway.devices().map(({ id, name, createdAt, lastSeenAt, tailscale }) => ({ id, name, createdAt, lastSeenAt, tailscale })),
 		};
@@ -101,6 +102,7 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 	ipcMain.handle("lh:phone:pair", async (event) => {
 		if (!fromWindow(event)) return null;
 		if (!gateway.running()) return { error: "Turn on phone access first." };
+		if (!gateway.addresses().some((a) => a.allowed)) return { error: "No address here lets a phone connect. Turn on Tailscale on this Mac, or trust this network." };
 		const { code, expiresAt } = gateway.startPairing();
 		const payload = gateway.pairingPayload(code);
 		currentPayload = { text: payload, expiresAt };
@@ -117,6 +119,24 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 		if (!currentPayload || Date.now() > currentPayload.expiresAt) return { error: "Show a new QR code first." };
 		clipboard.writeText(currentPayload.text);
 		return { ok: true };
+	});
+	// Trust only a local network that this Mac is on now: the page cannot
+	// add an arbitrary range.
+	ipcMain.handle("lh:phone:trust-network", (event, cidr) => {
+		if (!fromWindow(event) || typeof cidr !== "string") return null;
+		if (!gateway.addresses().some((a) => a.kind === "lan" && a.network === cidr)) return { error: "This Mac is not connected to that network now." };
+		store.update((state) => (state.trustedNetworks.some((n) => n.cidr === cidr) ? state : { ...state, trustedNetworks: [...state.trustedNetworks, { cidr, trustedAt: new Date().toISOString() }] }));
+		log(`phone access: trusted the network ${cidr}`);
+		push();
+		return snapshot();
+	});
+	ipcMain.handle("lh:phone:forget-network", (event, cidr) => {
+		if (!fromWindow(event) || typeof cidr !== "string") return null;
+		store.update((state) => ({ ...state, trustedNetworks: state.trustedNetworks.filter((n) => n.cidr !== cidr) }));
+		log(`phone access: forgot the network ${cidr}`);
+		gateway.recheckConnections();
+		push();
+		return snapshot();
 	});
 	ipcMain.handle("lh:phone:revoke", (event, deviceId) => {
 		if (!fromWindow(event) || typeof deviceId !== "string") return null;

@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { PinMismatchError, pinnedFetch } from "./helpers/pinned-fetch.ts";
 
 const require = createRequire(import.meta.url);
-const { createPhoneAccessStore, createPhoneGateway, phoneRouteAllowed, phoneWriteFor, checkFolderAction, reachableAddresses, hashToken, PAIRING_TTL_MS, TOKEN_IDLE_EXPIRY_MS, PROTOCOL, MAX_FOLDERS, MAX_FOLDER_TEXT } = require("../electron/phone-access.cjs");
+const { createPhoneAccessStore, createPhoneGateway, connectionAllowed, phoneRouteAllowed, phoneWriteFor, checkFolderAction, reachableAddresses, hashToken, PAIRING_TTL_MS, TOKEN_IDLE_EXPIRY_MS, PROTOCOL, MAX_FOLDERS, MAX_FOLDER_TEXT } = require("../electron/phone-access.cjs");
 const { createCertificate, loadOrCreateCertificate, spkiPin, checkPair } = require("../electron/phone-access-tls.cjs");
 
 
@@ -165,7 +165,7 @@ test("folder check: wrong shapes, extra keys, long or multi-line names are refus
 test("store starts empty, writes owner-only and keeps token hashes only", () => {
 	const file = tempFile();
 	const store = createPhoneAccessStore(file);
-	assert.deepEqual(store.read(), { version: 1, enabled: false, port: 47821, devices: [] });
+	assert.deepEqual(store.read(), { version: 1, enabled: false, port: 47821, devices: [], trustedNetworks: [] });
 	store.update((s: any) => ({ ...s, enabled: true, devices: [{ id: "dev_1", name: "Phone", tokenHash: hashToken("tok"), createdAt: "x", lastSeenAt: "x" }] }));
 	assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 	assert.equal(store.read().enabled, true);
@@ -179,6 +179,49 @@ test("store refuses a newer format and drops malformed devices", () => {
 	assert.throws(() => createPhoneAccessStore(file).read(), /newer/);
 	fs.writeFileSync(file, JSON.stringify({ version: 1, enabled: true, devices: [null, { id: 3 }, { id: "ok", tokenHash: "aa" }] }));
 	assert.deepEqual(createPhoneAccessStore(file).read().devices.map((d: any) => d.id), ["ok"]);
+	fs.writeFileSync(file, JSON.stringify({ version: 1, trustedNetworks: [null, "10.0.0.0/8", { cidr: "192.168.1.0/24", trustedAt: "x" }, { cidr: "192.168.1.0/99" }, { cidr: "nonsense" }] }));
+	assert.deepEqual(createPhoneAccessStore(file).read().trustedNetworks, [{ cidr: "192.168.1.0/24", trustedAt: "x" }]);
+});
+
+// ─── Unit: networks (item 3: Tailscale and trusted networks only) ────────
+
+test("addresses carry the network of each local address", () => {
+	const result = reachableAddresses({
+		en0: [{ address: "192.168.1.20", netmask: "255.255.255.0", family: "IPv4", internal: false }],
+		en1: [{ address: "10.20.30.40", netmask: "255.255.0.0", cidr: "10.20.30.40/16", family: "IPv4", internal: false }],
+		en2: [{ address: "172.16.5.9", family: "IPv4", internal: false }],
+		utun4: [{ address: "100.101.102.103", netmask: "255.255.255.255", family: "IPv4", internal: false }],
+	});
+	assert.deepEqual(result.map((a: any) => [a.address, a.kind, a.network]), [
+		["100.101.102.103", "tailscale", "100.64.0.0/10"],
+		["192.168.1.20", "lan", "192.168.1.0/24"],
+		["10.20.30.40", "lan", "10.20.0.0/16"],
+		["172.16.5.9", "lan", null],
+	]);
+});
+
+test("connections: loopback, Tailscale to Tailscale, and trusted local networks only", () => {
+	const addresses = reachableAddresses({
+		en0: [{ address: "192.168.1.20", netmask: "255.255.255.0", family: "IPv4", internal: false }],
+		en1: [{ address: "10.0.0.7", netmask: "255.255.255.0", family: "IPv4", internal: false }],
+		utun4: [{ address: "100.101.102.103", netmask: "255.255.255.255", family: "IPv4", internal: false }],
+	});
+	const trusted = { addresses, trustedNetworks: [{ cidr: "192.168.1.0/24" }] };
+	const none = { addresses, trustedNetworks: [] };
+	const allowed = (local: string, remote: string, context = trusted) => connectionAllowed({ localAddress: local, remoteAddress: remote }, context);
+	assert.equal(allowed("127.0.0.1", "127.0.0.1", none), true, "this Mac itself");
+	assert.equal(allowed("::ffff:127.0.0.1", "::ffff:127.0.0.1", none), true);
+	assert.equal(allowed("100.101.102.103", "100.90.1.2", none), true, "Tailscale is always allowed");
+	assert.equal(allowed("100.101.102.103", "192.168.1.33", none), false, "Tailscale address, but not from the tailnet");
+	assert.equal(allowed("192.168.1.20", "192.168.1.33", none), false, "no trusted network");
+	assert.equal(allowed("192.168.1.20", "192.168.1.33"), true, "the trusted network");
+	assert.equal(allowed("::ffff:192.168.1.20", "::ffff:192.168.1.33"), true);
+	assert.equal(allowed("192.168.1.20", "192.168.2.33"), false, "from outside the trusted network");
+	assert.equal(allowed("10.0.0.7", "10.0.0.8"), false, "another, untrusted network");
+	assert.equal(allowed("192.168.1.99", "192.168.1.33"), false, "not an address of this Mac now");
+	assert.equal(allowed("", "192.168.1.33"), false);
+	assert.equal(allowed("192.168.1.20", ""), false);
+	assert.equal(allowed("fe80::1", "fe80::2"), false, "no IPv6 outside loopback");
 });
 
 test("addresses list Tailscale first and skip loopback and IPv6", () => {
@@ -194,7 +237,7 @@ test("addresses list Tailscale first and skip loopback and IPv6", () => {
 
 interface Seen { method: string; url: string; headers: http.IncomingHttpHeaders; body: string }
 
-async function harness(options: { host?: string; now?: () => number; upstream?: http.RequestListener; onPairingBlocked?: (info: { address: string }) => void; networkInterfaces?: () => Record<string, any[]>; writeBodyTimeoutMs?: number } = {}) {
+async function harness(options: { allowLoopback?: boolean | (() => boolean); host?: string; now?: () => number; upstream?: http.RequestListener; onPairingBlocked?: (info: { address: string }) => void; networkInterfaces?: () => Record<string, any[]>; writeBodyTimeoutMs?: number } = {}) {
 	const seen: Seen[] = [];
 	const upstream = http.createServer(options.upstream ?? ((req, res) => {
 		const chunks: Buffer[] = [];
@@ -212,7 +255,7 @@ async function harness(options: { host?: string; now?: () => number; upstream?: 
 	const paired: Array<{ id: string; name: string }> = [];
 	const tlsDir = path.join(path.dirname(storeFile), "tls");
 	const logs: string[] = [];
-	const gateway = createPhoneGateway({ store, tlsDir, log: (line: string) => logs.push(line), target: () => ({ url: upstreamURL, secret: SECRET }), info: { name: "test-mac", version: "0.0.0" }, now: options.now, onPaired: (d: { id: string; name: string }) => paired.push(d), onPairingBlocked: options.onPairingBlocked, networkInterfaces: options.networkInterfaces, writeBodyTimeoutMs: options.writeBodyTimeoutMs });
+	const gateway = createPhoneGateway({ store, tlsDir, log: (line: string) => logs.push(line), target: () => ({ url: upstreamURL, secret: SECRET }), info: { name: "test-mac", version: "0.0.0" }, now: options.now, onPaired: (d: { id: string; name: string }) => paired.push(d), onPairingBlocked: options.onPairingBlocked, networkInterfaces: options.networkInterfaces, writeBodyTimeoutMs: options.writeBodyTimeoutMs, allowLoopback: options.allowLoopback });
 	const addr = await gateway.start({ host: options.host ?? "127.0.0.1", port: 0 });
 	const base = `https://127.0.0.1:${addr.port}`;
 	const fetch = pinnedFetch(gateway.pin());
@@ -649,13 +692,68 @@ test("a new certificate removes the paired phones; they must pair again", async 
 	}
 });
 
-const LAN_ONLY = () => ({ en0: [{ address: "192.168.1.20", family: "IPv4", internal: false }] });
-const WITH_TAILSCALE = () => ({ ...LAN_ONLY(), utun4: [{ address: "100.101.102.103", family: "IPv4", internal: false }] });
+const LAN_ONLY = () => ({ en0: [{ address: "192.168.1.20", netmask: "255.255.255.0", family: "IPv4", internal: false }] });
+const WITH_TAILSCALE = () => ({ ...LAN_ONLY(), utun4: [{ address: "100.101.102.103", netmask: "255.255.255.255", family: "IPv4", internal: false }] });
+const trustHome = (store: any) => store.update((s: any) => ({ ...s, trustedNetworks: [{ cidr: "192.168.1.0/24", trustedAt: "2026-12-03T00:00:00.000Z" }] }));
+
+test("a connection that is not allowed closes before TLS; the code is untouched", async () => {
+	const h = await harness({ allowLoopback: false });
+	try {
+		const { code } = h.gateway.startPairing();
+		await assert.rejects(h.pair(code));
+		assert.equal(h.fetch.checks.length, 0, "no TLS handshake took place");
+		assert.ok(h.logs.some((line) => line === "phone access: refused a connection from 127.0.0.1 (not Tailscale or a trusted network)"));
+		assert.ok(!h.logs.some((line) => /TLS handshake failed/.test(line)));
+		await assert.rejects(h.pair(code));
+		assert.equal(h.logs.filter((line) => /refused a connection/.test(line)).length, 1, "one log line for each address");
+		assert.equal(h.seen.length, 0);
+	} finally {
+		await h.close();
+	}
+});
+
+test("a connection that is not allowed any more is closed by a recheck", async () => {
+	let allow = true;
+	const h = await harness({ allowLoopback: () => allow, upstream: (_req, res) => {
+		res.writeHead(200, { "Content-Type": "text/event-stream" });
+		res.write("data: open\n\n"); // and never end
+	} });
+	try {
+		const token = await pairedToken(h);
+		const res = await h.fetch(`${h.base}/api/events`, { headers: { authorization: `Bearer ${token}` } });
+		const reader = res.body!.getReader();
+		await reader.read();
+		h.gateway.recheckConnections();
+		allow = false;
+		h.gateway.recheckConnections();
+		await assert.rejects(async () => {
+			for (;;) if ((await reader.read()).done) throw new Error("ended");
+		});
+		assert.ok(h.logs.some((line) => /refused a connection from 127\.0\.0\.1/.test(line)));
+	} finally {
+		await h.close();
+	}
+});
+
+test("the pairing payload has Tailscale and trusted local addresses only", async () => {
+	const h = await harness({ networkInterfaces: WITH_TAILSCALE });
+	try {
+		const { code } = h.gateway.startPairing();
+		const hosts = () => JSON.parse(h.gateway.pairingPayload(code)).urls.map((u: string) => new URL(u).hostname);
+		assert.deepEqual(hosts(), ["100.101.102.103"], "the local network is not trusted yet");
+		trustHome(h.store);
+		assert.deepEqual(hosts(), ["100.101.102.103", "192.168.1.20"]);
+		assert.deepEqual(h.gateway.addresses().map((a: any) => [a.address, a.allowed]), [["100.101.102.103", true], ["192.168.1.20", true]]);
+	} finally {
+		await h.close();
+	}
+});
 
 test("a device record notes whether its pairing payload had a Tailscale address", async () => {
 	let interfaces: () => Record<string, any[]> = LAN_ONLY;
 	const h = await harness({ networkInterfaces: () => interfaces() });
 	try {
+		trustHome(h.store);
 		const first = h.gateway.startPairing();
 		const lanPayload = JSON.parse(h.gateway.pairingPayload(first.code));
 		assert.deepEqual(lanPayload.urls.map((u: string) => new URL(u).hostname), ["192.168.1.20"]);

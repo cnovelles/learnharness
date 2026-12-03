@@ -38,8 +38,16 @@ function render(state) {
 			text(code, a.url);
 			const kind = document.createElement("span");
 			kind.className = "small";
-			text(kind, `  ${a.kind === "tailscale" ? "Tailscale" : "Local network"} (${a.interface})`);
+			const where = a.kind === "tailscale" ? "Tailscale" : `Local network ${a.network ?? ""}`.trim();
+			text(kind, `  ${where} (${a.interface})${a.allowed ? "" : ". Not trusted: a phone cannot connect here."}`);
 			li.append(code, kind);
+			// A local network with a known range can be trusted from here.
+			if (!a.allowed && a.kind === "lan" && a.network) {
+				const trust = document.createElement("button");
+				text(trust, "Trust this network");
+				trust.addEventListener("click", () => void networkAction(api.trustNetwork(a.network)));
+				li.append(" ", trust);
+			}
 			return li;
 		}),
 	);
@@ -48,6 +56,33 @@ function render(state) {
 		li.className = "small";
 		text(li, "No network address found. Connect to Wi-Fi or Tailscale.");
 		addresses.append(li);
+	}
+
+	const trusted = $("trustedNetworks");
+	trusted.replaceChildren(
+		...state.trustedNetworks.map((n) => {
+			const li = document.createElement("li");
+			li.className = "row";
+			const label = document.createElement("div");
+			const code = document.createElement("code");
+			text(code, n.cidr);
+			const since = document.createElement("div");
+			since.className = "small";
+			text(since, `Trusted ${fmt(n.trustedAt)}`);
+			label.append(code, since);
+			const forget = document.createElement("button");
+			forget.className = "danger";
+			text(forget, "Forget");
+			forget.addEventListener("click", () => void networkAction(api.forgetNetwork(n.cidr)));
+			li.append(label, forget);
+			return li;
+		}),
+	);
+	if (!state.trustedNetworks.length) {
+		const li = document.createElement("li");
+		li.className = "small";
+		text(li, "No trusted local networks. Phones can connect only over Tailscale.");
+		trusted.append(li);
 	}
 
 	const devices = $("devices");
@@ -89,6 +124,16 @@ function render(state) {
 		text(li, "No phones are paired.");
 		devices.append(li);
 	}
+}
+
+async function networkAction(pending) {
+	const result = await pending;
+	if (!result || result.error) {
+		$("error").hidden = false;
+		text($("error"), result?.error ?? "The network change failed.");
+		return;
+	}
+	render(result);
 }
 
 function hidePair() {

@@ -15,6 +15,9 @@ import { pinnedFetch } from "./helpers/pinned-fetch.ts";
 const require = createRequire(import.meta.url);
 const { createPhoneAccess } = require("../electron/phone-access-window.cjs");
 
+const LAN_ONLY = () => ({ en0: [{ address: "192.168.1.20", netmask: "255.255.255.0", family: "IPv4", internal: false }] });
+const WITH_TAILSCALE = () => ({ ...LAN_ONLY(), utun4: [{ address: "100.101.102.103", netmask: "255.255.255.255", family: "IPv4", internal: false }] });
+
 function fakeElectron() {
 	const handlers = new Map<string, (event: any, ...args: any[]) => any>();
 	const sent: any[] = [];
@@ -66,6 +69,7 @@ function setup(options: { networkInterfaces?: () => Record<string, any[]>; addre
 		target: () => ({ url: "http://127.0.0.1:1" }),
 		info: { name: "Test Mac", version: "test" },
 		log: () => {},
+		networkInterfaces: WITH_TAILSCALE,
 		...options,
 	});
 	// Port 0: never collide with a running app.
@@ -205,13 +209,12 @@ test("an address blocked for wrong codes is shown in the window; the QR code sta
 	await access.stop();
 });
 
-const LAN_ONLY = () => ({ en0: [{ address: "192.168.1.20", family: "IPv4", internal: false }] });
-const WITH_TAILSCALE = () => ({ ...LAN_ONLY(), utun4: [{ address: "100.101.102.103", family: "IPv4", internal: false }] });
 
 test("the state says if the Mac has a Tailscale address, and each device says if it got one", async () => {
 	let interfaces: () => Record<string, any[]> = LAN_ONLY;
 	const { call, fake, access, phone } = setup({ networkInterfaces: () => interfaces() });
 	await call("lh:phone:set-enabled", true);
+	await call("lh:phone:trust-network", "192.168.1.0/24");
 	assert.equal((await call("lh:phone:state")).tailscale, false);
 
 	await call("lh:phone:pair");
@@ -247,5 +250,47 @@ test("the open window gets a new state when the addresses change", async () => {
 	interfaces = LAN_ONLY;
 	await new Promise((r) => setTimeout(r, 40));
 	assert.equal(fake.sent.filter((m) => m.channel === "lh:phone:changed").length, 1, "no checks after the window closes");
+	await access.stop();
+});
+
+test("trust and forget a local network; only a network of this Mac now can be trusted", async () => {
+	const { call, fake, access } = setup();
+	await call("lh:phone:set-enabled", true);
+	let state = await call("lh:phone:state");
+	assert.deepEqual(state.addresses.map((a: any) => [a.address, a.kind, a.network, a.allowed]), [
+		["100.101.102.103", "tailscale", "100.64.0.0/10", true],
+		["192.168.1.20", "lan", "192.168.1.0/24", false],
+	]);
+	assert.deepEqual(state.trustedNetworks, []);
+
+	fake.sent.length = 0;
+	state = await call("lh:phone:trust-network", "192.168.1.0/24");
+	assert.deepEqual(state.addresses.map((a: any) => a.allowed), [true, true]);
+	assert.deepEqual(state.trustedNetworks.map((n: any) => n.cidr), ["192.168.1.0/24"]);
+	assert.ok(fake.sent.some((m) => m.channel === "lh:phone:changed"));
+	assert.deepEqual(access.store.read().trustedNetworks.map((n: any) => n.cidr), ["192.168.1.0/24"]);
+	await call("lh:phone:trust-network", "192.168.1.0/24");
+	assert.equal(access.store.read().trustedNetworks.length, 1, "no second entry");
+
+	for (const bad of ["10.0.0.0/8", "100.64.0.0/10", "0.0.0.0/0", "nonsense", ""]) {
+		assert.deepEqual(await call("lh:phone:trust-network", bad), { error: "This Mac is not connected to that network now." }, bad);
+	}
+	assert.equal(await call("lh:phone:trust-network", 42), null);
+
+	state = await call("lh:phone:forget-network", "192.168.1.0/24");
+	assert.deepEqual(state.trustedNetworks, []);
+	assert.deepEqual(state.addresses.map((a: any) => a.allowed), [true, false]);
+	assert.equal(await fake.invoke("lh:phone:trust-network", { send: () => {} }, "192.168.1.0/24"), null, "another webContents cannot trust a network");
+	await access.stop();
+});
+
+test("pairing needs an address that a phone can use", async () => {
+	const { call, access } = setup({ networkInterfaces: LAN_ONLY });
+	await call("lh:phone:set-enabled", true);
+	assert.deepEqual(await call("lh:phone:pair"), { error: "No address here lets a phone connect. Turn on Tailscale on this Mac, or trust this network." });
+	assert.deepEqual(await call("lh:phone:copy-pairing"), { error: "Show a new QR code first." });
+	await call("lh:phone:trust-network", "192.168.1.0/24");
+	const shown = await call("lh:phone:pair");
+	assert.deepEqual(shown.urls.map((u: string) => new URL(u).hostname), ["192.168.1.20"]);
 	await access.stop();
 });

@@ -5,8 +5,9 @@
  * this desktop app's server while the desktop window stays open.
  *
  * What it is:
- *  - An HTTPS gateway on a fixed port (all interfaces, so LAN and Tailscale).
- *    No plain HTTP listener. The certificate is self-signed
+ *  - An HTTPS gateway on a fixed port. It listens on all interfaces, but it
+ *    keeps a connection only from Tailscale or from a local network that the
+ *    user trusts (connectionAllowed). No plain HTTP listener. The certificate is self-signed
  *    (phone-access-tls.cjs); the phone pins its public key, which it gets
  *    from the pairing QR code, and sends nothing to a server that fails it.
  *  - Each request must carry a device token from QR pairing.
@@ -24,6 +25,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { loadOrCreateCertificate } = require("./phone-access-tls.cjs");
@@ -164,10 +166,85 @@ function safeEqualHex(a, b) {
 }
 
 function emptyState() {
-	return { version: STORE_VERSION, enabled: false, port: DEFAULT_PORT, devices: [] };
+	return { version: STORE_VERSION, enabled: false, port: DEFAULT_PORT, devices: [], trustedNetworks: [] };
 }
 
-/** File store: {version, enabled, port, devices:[{id,name,tokenHash,createdAt,lastSeenAt}]}.
+// ─── Networks ──────────────────────────────────────────────────────────────
+
+/** The Tailscale range (CGNAT). Only the user's own devices have it. */
+const TAILSCALE_NETWORK = "100.64.0.0/10";
+
+/** "::ffff:1.2.3.4" (IPv4 in IPv6) as "1.2.3.4"; other text stays the same. */
+const plainAddress = (address) => (typeof address === "string" && address.startsWith("::ffff:") && address.includes(".") ? address.slice(7) : (address ?? ""));
+
+/** An IPv4 address as an unsigned 32-bit number, or null. */
+function ipv4Number(address) {
+	const parts = typeof address === "string" ? address.split(".") : [];
+	if (parts.length !== 4 || !parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)) return null;
+	return parts.reduce((n, part) => n * 256 + Number(part), 0);
+}
+
+const prefixMask = (prefix) => (prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0);
+const ipv4Text = (n) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join(".");
+
+/** "a.b.c.d/n" with the host bits zero, as {base, prefix}, or null. */
+function parseNetwork(cidr) {
+	const match = typeof cidr === "string" ? /^(\d+\.\d+\.\d+\.\d+)\/(\d{1,2})$/.exec(cidr) : null;
+	if (!match) return null;
+	const base = ipv4Number(match[1]);
+	const prefix = Number(match[2]);
+	if (base === null || prefix > 32 || ((base & prefixMask(prefix)) >>> 0) !== base) return null;
+	return { base, prefix };
+}
+
+function inNetwork(address, cidr) {
+	const network = parseNetwork(cidr);
+	const n = ipv4Number(plainAddress(address));
+	return network !== null && n !== null && ((n & prefixMask(network.prefix)) >>> 0) === network.base;
+}
+
+/** The network ("a.b.c.d/n") of an interface entry, or null when the
+ * netmask is not known or not valid. */
+function networkOf(entry) {
+	const n = ipv4Number(entry.address);
+	if (n === null) return null;
+	let prefix = null;
+	if (typeof entry.cidr === "string" && /\/\d{1,2}$/.test(entry.cidr)) prefix = Number(entry.cidr.split("/")[1]);
+	else if (typeof entry.netmask === "string") {
+		const mask = ipv4Number(entry.netmask);
+		if (mask !== null) {
+			const bits = mask.toString(2).padStart(32, "0");
+			if (/^1*0*$/.test(bits)) prefix = bits.indexOf("0") === -1 ? 32 : bits.indexOf("0");
+		}
+	}
+	if (prefix === null || prefix > 32) return null;
+	return `${ipv4Text((n & prefixMask(prefix)) >>> 0)}/${prefix}`;
+}
+
+const isLoopback = (address) => address === "::1" || inNetwork(address, "127.0.0.0/8");
+
+/**
+ * Keep a connection only when:
+ *  - it is this Mac itself (loopback to loopback), or
+ *  - it came to a Tailscale address of this Mac from a Tailscale address, or
+ *  - it came to a local address of this Mac whose network the user trusts,
+ *    from an address in that network.
+ * @param {{localAddress?: string, remoteAddress?: string}} socket
+ * @param {{addresses: ReturnType<typeof reachableAddresses>, trustedNetworks: {cidr: string}[], allowLoopback?: boolean}} context
+ */
+function connectionAllowed(socket, { addresses, trustedNetworks, allowLoopback = true }) {
+	const local = plainAddress(socket.localAddress);
+	const remote = plainAddress(socket.remoteAddress);
+	if (!local || !remote) return false;
+	if (isLoopback(local)) return allowLoopback && isLoopback(remote);
+	const mine = addresses.find((a) => a.address === local);
+	if (!mine || !mine.network) return false;
+	if (mine.kind === "tailscale") return inNetwork(remote, TAILSCALE_NETWORK);
+	return trustedNetworks.some((n) => n.cidr === mine.network) && inNetwork(remote, mine.network);
+}
+
+/** File store: {version, enabled, port, devices:[{id,name,tokenHash,createdAt,lastSeenAt}],
+ * trustedNetworks:[{cidr,trustedAt}]}.
  * Token hashes only, never tokens. Atomic temp-file rename, mode 0600. */
 function createPhoneAccessStore(file) {
 	function read() {
@@ -184,6 +261,7 @@ function createPhoneAccessStore(file) {
 			...emptyState(),
 			...parsed,
 			devices: Array.isArray(parsed.devices) ? parsed.devices.filter((d) => d && typeof d.id === "string" && typeof d.tokenHash === "string") : [],
+			trustedNetworks: Array.isArray(parsed.trustedNetworks) ? parsed.trustedNetworks.filter((n) => n && typeof n === "object" && parseNetwork(n.cidr) !== null) : [],
 		};
 	}
 	function write(state) {
@@ -200,24 +278,18 @@ function createPhoneAccessStore(file) {
 	return { read, write, update };
 }
 
-/** IPv4 addresses a phone can reach. 100.64.0.0/10 is the Tailscale range. */
+/** IPv4 addresses of this Mac, with their network. 100.64.0.0/10 is the
+ * Tailscale range. */
 function reachableAddresses(interfaces = os.networkInterfaces()) {
 	const out = [];
 	for (const [name, list] of Object.entries(interfaces)) {
 		for (const entry of list ?? []) {
 			if (entry.internal || (entry.family !== "IPv4" && entry.family !== 4)) continue;
-			const [a, b] = entry.address.split(".").map(Number);
-			const tailscale = a === 100 && b >= 64 && b <= 127;
-			out.push({ address: entry.address, interface: name, kind: tailscale ? "tailscale" : "lan" });
+			const tailscale = inNetwork(entry.address, TAILSCALE_NETWORK);
+			out.push({ address: entry.address, interface: name, kind: tailscale ? "tailscale" : "lan", network: tailscale ? TAILSCALE_NETWORK : networkOf(entry) });
 		}
 	}
 	return out.sort((x, y) => (x.kind === y.kind ? 0 : x.kind === "tailscale" ? -1 : 1));
-}
-
-/** The remote address of a request, with an IPv4-mapped IPv6 address as plain IPv4. */
-function remoteAddress(req) {
-	const address = req.socket?.remoteAddress ?? "";
-	return address.startsWith("::ffff:") && address.includes(".") ? address.slice(7) : address;
 }
 
 function sendJSON(res, status, body) {
@@ -280,9 +352,11 @@ const HOP_HEADERS = new Set(["connection", "keep-alive", "transfer-encoding", "u
  * @param {(info: {address: string}) => void} [options.onPairingBlocked] called when one address sent too many wrong codes
  * @param {() => ReturnType<typeof os.networkInterfaces>} [options.networkInterfaces] the network interfaces (tests replace it)
  * @param {number} [options.writeBodyTimeoutMs] the time a checked write has to send its body (tests make it short)
+ * @param {boolean | (() => boolean)} [options.allowLoopback] false: refuse this Mac itself too (tests use it to show the refusal)
  */
-function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, now = () => Date.now(), onPaired = () => {}, onPairingBlocked = () => {}, networkInterfaces = () => os.networkInterfaces(), writeBodyTimeoutMs = WRITE_BODY_TIMEOUT_MS }) {
-	let server = null;
+function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, now = () => Date.now(), onPaired = () => {}, onPairingBlocked = () => {}, networkInterfaces = () => os.networkInterfaces(), writeBodyTimeoutMs = WRITE_BODY_TIMEOUT_MS, allowLoopback = true }) {
+	let server = null; // the TCP listener (connection check)
+	let httpsServer = null; // gets only the allowed connections
 	let certificate = null; // {key, cert, pin}, loaded by start()
 	// The active one-use code. `failures` counts wrong codes for each remote
 	// address against THIS code only: a device on the network can block only
@@ -307,15 +381,49 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 		pairing = null;
 	}
 
-	/** The addresses a phone can reach now (Tailscale first). */
+	/** The addresses of this Mac now (Tailscale first). `allowed`: the
+	 * gateway keeps a connection to it (Tailscale, or a trusted network). */
 	function addresses() {
-		return reachableAddresses(networkInterfaces());
+		const trusted = store.read().trustedNetworks;
+		return reachableAddresses(networkInterfaces()).map((a) => ({ ...a, allowed: a.kind === "tailscale" || (a.network !== null && trusted.some((n) => n.cidr === a.network)) }));
+	}
+
+	// Remote addresses already logged as refused, so a scan writes one line each.
+	const refusedLogged = new Set();
+	/** False for a connection from outside Tailscale and the trusted networks. */
+	function socketAllowed(socket) {
+		try {
+			return connectionAllowed(socket, { addresses: reachableAddresses(networkInterfaces()), trustedNetworks: store.read().trustedNetworks, allowLoopback: typeof allowLoopback === "function" ? allowLoopback() : allowLoopback });
+		} catch (err) {
+			log(`phone access: connection check failed: ${err.message}`);
+			return false;
+		}
+	}
+	function refuseSocket(socket) {
+		const who = plainAddress(socket.remoteAddress) || "an unknown address";
+		if (!refusedLogged.has(who)) {
+			if (refusedLogged.size >= 256) refusedLogged.clear();
+			refusedLogged.add(who);
+			log(`phone access: refused a connection from ${who} (not Tailscale or a trusted network)`);
+		}
+		socket.destroy();
+	}
+
+	/** Close the open connections that are not allowed any more (after the
+	 * user forgets a trusted network). */
+	function recheckConnections() {
+		for (const socket of sockets) {
+			if (!socketAllowed(socket)) {
+				sockets.delete(socket);
+				refuseSocket(socket);
+			}
+		}
 	}
 
 	/** The pairing payload (QR code and "Copy pairing text"). Needs a started gateway (the pin). */
 	function pairingPayload(code, port = store.read().port) {
 		if (!certificate) throw new Error("phone access: start the gateway before pairing");
-		const list = addresses();
+		const list = addresses().filter((a) => a.allowed);
 		// The phone knows only the addresses in this payload. Keep a note of
 		// whether a Tailscale address was one of them, for the device record.
 		if (pairing) pairing.tailscale = list.some((a) => a.kind === "tailscale");
@@ -387,7 +495,7 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 			return sendJSON(res, err.status ?? 400, { error: err.message });
 		}
 		const code = typeof body.code === "string" ? body.code : "";
-		const address = remoteAddress(req);
+		const address = plainAddress(req.socket?.remoteAddress);
 		const active = pairing && t <= pairing.expiresAt ? pairing : null;
 		// A blocked address is refused also with the right code.
 		if (active && (active.failures.get(address) ?? 0) >= FAILED_PAIR_LIMIT) {
@@ -612,20 +720,26 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 			return Promise.reject(err);
 		}
 		return new Promise((resolve, reject) => {
-			const srv = https.createServer({ key: certificate.key, cert: certificate.cert, minVersion: "TLSv1.2" }, (req, res) => {
+			const tlsServer = https.createServer({ key: certificate.key, cert: certificate.cert, minVersion: "TLSv1.2" }, (req, res) => {
 				handle(req, res).catch((err) => {
 					log(`phone access: ${err.stack ?? err}`);
 					if (!res.headersSent) sendJSON(res, 500, { error: "Internal error." });
 				});
 			});
-			srv.on("tlsClientError", (err) => log(`phone access: TLS handshake failed: ${err.code ?? err.message}`));
-			srv.on("connection", (socket) => {
+			tlsServer.on("tlsClientError", (err) => log(`phone access: TLS handshake failed: ${err.code ?? err.message}`));
+			// A plain TCP listener checks each connection first. Only an
+			// allowed connection reaches the HTTPS server: any other gets no
+			// handshake and no answer.
+			const srv = net.createServer((socket) => {
+				if (!socketAllowed(socket)) return refuseSocket(socket);
 				sockets.add(socket);
 				socket.on("close", () => sockets.delete(socket));
+				tlsServer.emit("connection", socket);
 			});
 			srv.once("error", reject);
 			srv.listen(listenPort, host, () => {
 				server = srv;
+				httpsServer = tlsServer;
 				log(`phone access: listening (HTTPS) on ${host}:${srv.address().port}`);
 				resolve(srv.address());
 			});
@@ -634,10 +748,14 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 
 	function stop() {
 		pairing = null;
+		refusedLogged.clear();
 		if (!server) return Promise.resolve();
 		const srv = server;
+		const tlsServer = httpsServer;
 		server = null;
+		httpsServer = null;
 		for (const socket of sockets) socket.destroy();
+		tlsServer?.close();
 		return new Promise((resolve) => srv.close(() => resolve()));
 	}
 
@@ -657,12 +775,13 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 		log(`phone access: ${what}${open?.size ? ` and closed ${open.size} open request(s)` : ""}`);
 	}
 
-	return { start, stop, startPairing, cancelPairing, pairingPayload, addresses, revoke, devices: pruneExpired, running: () => server !== null, address: () => server?.address() ?? null, pin: () => certificate?.pin ?? null };
+	return { start, stop, startPairing, cancelPairing, pairingPayload, addresses, revoke, devices: pruneExpired, recheckConnections, running: () => server !== null, address: () => server?.address() ?? null, pin: () => certificate?.pin ?? null };
 }
 
 module.exports = {
 	createPhoneAccessStore,
 	createPhoneGateway,
+	connectionAllowed,
 	phoneRouteAllowed,
 	phoneWriteFor,
 	checkFolderAction,
