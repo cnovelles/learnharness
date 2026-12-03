@@ -272,9 +272,9 @@ test("trust and forget a local network; only a network of this Mac now can be tr
 	const { call, fake, access } = setup();
 	await call("lh:phone:set-enabled", true);
 	let state = await call("lh:phone:state");
-	assert.deepEqual(state.addresses.map((a: any) => [a.address, a.kind, a.network, a.allowed]), [
-		["100.101.102.103", "tailscale", "100.64.0.0/10", true],
-		["192.168.1.20", "lan", "192.168.1.0/24", false],
+	assert.deepEqual(state.addresses.map((a: any) => [a.address, a.kind, a.network, a.allowed, a.trustable]), [
+		["100.101.102.103", "tailscale", "100.64.0.0/10", true, false],
+		["192.168.1.20", "lan", "192.168.1.0/24", false, true],
 	]);
 	assert.deepEqual(state.trustedNetworks, []);
 
@@ -415,5 +415,15 @@ test("pairing clears the copied pairing text from the clipboard when pairing end
 	await call("lh:phone:copy-pairing");
 	win.close();
 	assert.equal(fake.clipboard(), "", "cleared when the window closes");
+	await access.stop();
+});
+
+test("a wide or public local network cannot be trusted from the window", async () => {
+	const { call, access } = setup({ networkInterfaces: () => ({ en0: [{ address: "10.1.2.3", netmask: "255.0.0.0", family: "IPv4", internal: false }] }) });
+	await call("lh:phone:set-enabled", true);
+	const state = await call("lh:phone:state");
+	assert.deepEqual(state.addresses.map((a: any) => [a.network, a.trustable]), [["10.0.0.0/8", false]]);
+	assert.deepEqual(await call("lh:phone:trust-network", "10.0.0.0/8"), { error: "This network is too large or not private, so it cannot be trusted. Use Tailscale." });
+	assert.deepEqual(access.store.read().trustedNetworks, []);
 	await access.stop();
 });

@@ -39,10 +39,11 @@ function render(state) {
 			const kind = document.createElement("span");
 			kind.className = "small";
 			const where = a.kind === "tailscale" ? "Tailscale" : `Local network ${a.network ?? ""}`.trim();
-			text(kind, `  ${where} (${a.interface})${a.allowed ? "" : ". Not trusted: a phone cannot connect here."}`);
+			const note = a.allowed ? "" : a.kind === "lan" && !a.trustable ? ". Too large or not private: use Tailscale." : ". Not trusted: a phone cannot connect here.";
+			text(kind, `  ${where} (${a.interface})${note}`);
 			li.append(code, kind);
 			// A local network with a known range can be trusted from here.
-			if (!a.allowed && a.kind === "lan" && a.network) {
+			if (!a.allowed && a.trustable) {
 				const trust = document.createElement("button");
 				text(trust, "Trust this network");
 				trust.addEventListener("click", () => void networkAction(api.trustNetwork(a.network)));

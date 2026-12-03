@@ -226,6 +226,19 @@ function networkOf(entry) {
 	return `${ipv4Text((n & prefixMask(prefix)) >>> 0)}/${prefix}`;
 }
 
+/** The private ranges (RFC 1918). A trusted network must be in one. */
+const PRIVATE_NETWORKS = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
+/** The widest network that the user can trust (a /16: 65,536 addresses). */
+const MIN_TRUSTED_PREFIX = 16;
+
+/** True for a network that the user can trust: private, and /16 or smaller.
+ * A carrier-NAT range (100.64.0.0/10) or a public range never passes. */
+function trustableNetwork(cidr) {
+	const network = parseNetwork(cidr);
+	if (!network || network.prefix < MIN_TRUSTED_PREFIX) return false;
+	return PRIVATE_NETWORKS.some((range) => inNetwork(ipv4Text(network.base), range) && network.prefix >= parseNetwork(range).prefix);
+}
+
 const isLoopback = (address) => address === "::1" || inNetwork(address, "127.0.0.0/8");
 
 /**
@@ -245,7 +258,7 @@ function connectionAllowed(socket, { addresses, trustedNetworks, allowLoopback =
 	const mine = addresses.find((a) => a.address === local);
 	if (!mine || !mine.network) return false;
 	if (mine.kind === "tailscale") return inNetwork(remote, TAILSCALE_NETWORK);
-	return trustedNetworks.some((n) => n.cidr === mine.network) && inNetwork(remote, mine.network);
+	return trustableNetwork(mine.network) && trustedNetworks.some((n) => n.cidr === mine.network) && inNetwork(remote, mine.network);
 }
 
 /** File store: {version, enabled, port, devices:[{id,name,tokenHash,createdAt,lastSeenAt}],
@@ -266,7 +279,7 @@ function createPhoneAccessStore(file) {
 			...emptyState(),
 			...parsed,
 			devices: Array.isArray(parsed.devices) ? parsed.devices.filter((d) => d && typeof d.id === "string" && typeof d.tokenHash === "string") : [],
-			trustedNetworks: Array.isArray(parsed.trustedNetworks) ? parsed.trustedNetworks.filter((n) => n && typeof n === "object" && parseNetwork(n.cidr) !== null) : [],
+			trustedNetworks: Array.isArray(parsed.trustedNetworks) ? parsed.trustedNetworks.filter((n) => n && typeof n === "object" && trustableNetwork(n.cidr)) : [],
 		};
 	}
 	function write(state) {
@@ -283,14 +296,15 @@ function createPhoneAccessStore(file) {
 	return { read, write, update };
 }
 
-/** IPv4 addresses of this Mac, with their network. 100.64.0.0/10 is the
- * Tailscale range. */
+/** IPv4 addresses of this Mac, with their network. Tailscale: an address
+ * in 100.64.0.0/10 on a utun interface (the Tailscale app on macOS). The
+ * same range on a Wi-Fi interface is carrier NAT: a local network. */
 function reachableAddresses(interfaces = os.networkInterfaces()) {
 	const out = [];
 	for (const [name, list] of Object.entries(interfaces)) {
 		for (const entry of list ?? []) {
 			if (entry.internal || (entry.family !== "IPv4" && entry.family !== 4)) continue;
-			const tailscale = inNetwork(entry.address, TAILSCALE_NETWORK);
+			const tailscale = /^utun\d+$/.test(name) && inNetwork(entry.address, TAILSCALE_NETWORK);
 			out.push({ address: entry.address, interface: name, kind: tailscale ? "tailscale" : "lan", network: tailscale ? TAILSCALE_NETWORK : networkOf(entry) });
 		}
 	}
@@ -398,7 +412,10 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 	 * gateway keeps a connection to it (Tailscale, or a trusted network). */
 	function addresses() {
 		const trusted = store.read().trustedNetworks;
-		return reachableAddresses(networkInterfaces()).map((a) => ({ ...a, allowed: a.kind === "tailscale" || (a.network !== null && trusted.some((n) => n.cidr === a.network)) }));
+		return reachableAddresses(networkInterfaces()).map((a) => {
+			const trustable = a.kind === "lan" && trustableNetwork(a.network);
+			return { ...a, trustable, allowed: a.kind === "tailscale" || (trustable && trusted.some((n) => n.cidr === a.network)) };
+		});
 	}
 
 	// Remote addresses already logged as refused, so a scan writes one line each.
@@ -856,6 +873,7 @@ module.exports = {
 	createPhoneAccessStore,
 	createPhoneGateway,
 	connectionAllowed,
+	trustableNetwork,
 	phoneRouteAllowed,
 	phoneWriteFor,
 	checkFolderAction,

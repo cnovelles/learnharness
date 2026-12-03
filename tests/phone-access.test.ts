@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { PinMismatchError, pinnedFetch } from "./helpers/pinned-fetch.ts";
 
 const require = createRequire(import.meta.url);
-const { createPhoneAccessStore, createPhoneGateway, connectionAllowed, phoneRouteAllowed, phoneWriteFor, checkFolderAction, reachableAddresses, hashToken, PAIRING_TTL_MS, TOKEN_IDLE_EXPIRY_MS, PROTOCOL, MAX_FOLDERS, MAX_FOLDER_TEXT } = require("../electron/phone-access.cjs");
+const { createPhoneAccessStore, createPhoneGateway, connectionAllowed, trustableNetwork, phoneRouteAllowed, phoneWriteFor, checkFolderAction, reachableAddresses, hashToken, PAIRING_TTL_MS, TOKEN_IDLE_EXPIRY_MS, PROTOCOL, MAX_FOLDERS, MAX_FOLDER_TEXT } = require("../electron/phone-access.cjs");
 const { createCertificate, loadOrCreateCertificate, spkiPin, checkPair } = require("../electron/phone-access-tls.cjs");
 
 
@@ -198,6 +198,28 @@ test("addresses carry the network of each local address", () => {
 		["10.20.30.40", "lan", "10.20.0.0/16"],
 		["172.16.5.9", "lan", null],
 	]);
+});
+
+test("a 100.64/10 address on a Wi-Fi interface (carrier NAT) is a local network, not Tailscale", () => {
+	const addresses = reachableAddresses({
+		en0: [{ address: "100.70.1.5", netmask: "255.255.252.0", family: "IPv4", internal: false }],
+		utun4: [{ address: "100.101.102.103", netmask: "255.255.255.255", family: "IPv4", internal: false }],
+	});
+	assert.deepEqual(addresses.map((a: any) => [a.address, a.kind, a.network]), [
+		["100.101.102.103", "tailscale", "100.64.0.0/10"],
+		["100.70.1.5", "lan", "100.70.0.0/22"],
+	]);
+	const context = { addresses, trustedNetworks: [{ cidr: "100.70.0.0/22" }] };
+	assert.equal(connectionAllowed({ localAddress: "100.70.1.5", remoteAddress: "100.70.1.9" }, context), false, "a carrier-NAT network cannot be trusted");
+	assert.equal(connectionAllowed({ localAddress: "100.101.102.103", remoteAddress: "100.90.1.2" }, context), true);
+});
+
+test("only a private network of /16 or smaller can be trusted", () => {
+	for (const cidr of ["192.168.1.0/24", "10.20.0.0/16", "172.16.4.0/22", "10.0.0.8/29"]) assert.equal(trustableNetwork(cidr), true, cidr);
+	for (const cidr of ["10.0.0.0/8", "172.16.0.0/12", "0.0.0.0/0", "8.8.8.0/24", "100.70.0.0/22", "169.254.0.0/16", "100.64.0.0/10", "192.168.1.0/99", "nonsense", null]) assert.equal(trustableNetwork(cidr), false, String(cidr));
+	const file = tempFile();
+	fs.writeFileSync(file, JSON.stringify({ version: 1, trustedNetworks: [{ cidr: "10.0.0.0/8" }, { cidr: "192.168.1.0/24" }] }));
+	assert.deepEqual(createPhoneAccessStore(file).read().trustedNetworks.map((n: any) => n.cidr), ["192.168.1.0/24"], "the store drops a network that cannot be trusted");
 });
 
 test("connections: loopback, Tailscale to Tailscale, and trusted local networks only", () => {

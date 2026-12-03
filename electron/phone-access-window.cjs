@@ -184,7 +184,9 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 	// add an arbitrary range.
 	ipcMain.handle("lh:phone:trust-network", (event, cidr) => {
 		if (!fromWindow(event) || typeof cidr !== "string") return null;
-		if (!gateway.addresses().some((a) => a.kind === "lan" && a.network === cidr)) return { error: "This Mac is not connected to that network now." };
+		const current = gateway.addresses().find((a) => a.kind === "lan" && a.network === cidr);
+		if (!current) return { error: "This Mac is not connected to that network now." };
+		if (!current.trustable) return { error: "This network is too large or not private, so it cannot be trusted. Use Tailscale." };
 		store.update((state) => (state.trustedNetworks.some((n) => n.cidr === cidr) ? state : { ...state, trustedNetworks: [...state.trustedNetworks, { cidr, trustedAt: new Date().toISOString() }] }));
 		log(`phone access: trusted the network ${cidr}`);
 		push();
