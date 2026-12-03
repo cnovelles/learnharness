@@ -116,7 +116,16 @@ The script signs, notarizes and staples each app and each DMG. Stapling changes 
 - The payload: no `.env`, keys or real data, and no home folder path in `Resources/server/standalone/server.js`.
 - The draft: `gh release view v<version> --repo cnovelles/learnharness --json assets` lists every file, and each feed names only uploaded files. `scripts/verify-release.ts` expects upstream's 11 files (arm64 only), so it does not fit a fork release with the Intel files.
 
-Known: the server payload holds the repo's `tests/` folder (also in upstream builds), with a test TLS key from `tests/fixtures/security-tls/`. No runtime code uses it, and it is public in the repo.
+### Security follow-ups (owner: fix before or in 0.9.0)
+
+Found during the 0.8.0 build (2026-12-03). The owner takes security seriously: fix both items in the next release, and check them in each later release. Each item changes the build, so each needs a new build, the packaged smoke tests and a test of the real app on a Mac (sandbox data, see `npm run desktop:sandbox`).
+
+1. **The helper apps have weak entitlements.** `electron-builder.yml` sets `entitlements` (JIT and microphone) only for the main app. electron-builder signs every helper app (`OrbiTutor Helper*.app`, `chrome_crashpad_handler`) with its default template `app-builder-lib/templates/entitlements.mac.plist`. That template adds `com.apple.security.cs.disable-library-validation` and `com.apple.security.cs.allow-unsigned-executable-memory`. These weaken the hardened runtime: a helper can load a library that the team did not sign, and it can map unsigned executable memory. Upstream builds do the same.
+   - Fix: add `build/entitlements.mac.inherit.plist` with only the entitlements that the helpers need (start with `com.apple.security.cs.allow-jit`), and set `mac.entitlementsInherit` to it. Test that the server, the native modules (canvas, resvg, PDF), the browser service, the demo helper and speech-to-text still work.
+   - Check: `codesign -d --entitlements - "OrbiTutor.app/Contents/Frameworks/OrbiTutor Helper.app"` shows neither of the two keys. Add the check to `scripts/fork-mac-release.mjs check`.
+2. **Test files ship in the app.** The Next trace copies the repo's `tests/` folder (6.2 MB in 0.8.0) into `Resources/server/standalone/tests/`. It holds a self-signed test TLS key and certificate (`tests/fixtures/security-tls/`, name `research.invalid`) that only `tests/safe-fetch-connector.test.ts` reads. The key gives no access to anything, and it is public in the repo, but a shipped private key is a bad pattern, and it fails secret scans.
+   - Fix: add `tests` to the build-only paths that `scripts/build-server.mjs` removes after the trace (step 2c, next to `plugins` and `dist`), or exclude `tests/**` in `outputFileTracingExcludes` in `next.config.ts`. Then run the server and packaged smoke tests.
+   - Check: no `tests/` folder and no `*.pem` file under `Resources/server/standalone/`. Add the check to `scripts/fork-mac-release.mjs check` and to `build-server.mjs`.
 
 ## Upstream syncs
 
