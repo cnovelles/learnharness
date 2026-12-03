@@ -12,11 +12,11 @@ This file is only in the mobile fork (OrbiTutor). Upstream LearnHarness does not
 
 How the next version comes from the commits (Conventional Commits):
 
-| Commit | Before 1.0.0 | From 1.0.0 |
-| --- | --- | --- |
-| `fix:` | patch | patch |
-| `feat:` | minor | minor |
-| `feat!:` or `BREAKING CHANGE:` | minor | major |
+| Commit                         | Before 1.0.0 | From 1.0.0 |
+| ------------------------------ | ------------ | ---------- |
+| `fix:`                         | patch        | patch      |
+| `feat:`                        | minor        | minor      |
+| `feat!:` or `BREAKING CHANGE:` | minor        | major      |
 
 ## How a release starts
 
@@ -37,7 +37,7 @@ What a release cannot do by itself (checked 2026-11-30):
 - Workflows get a read-only token by default. Only `release-please.yml` asks for write access, and its action is pinned to a commit SHA.
 - A tag or a release that release-please makes starts no other workflow.
 - The two "Notify website" workflows run only in the upstream repository (`if: github.repository == 'amosblomqvist/learnharness'`). A fork release cannot reach any website.
-- The fork has no secrets. Thus no workflow can sign or notarize a Mac app.
+- The fork has no secrets. Thus no workflow can sign or notarize a Mac app. The Mac apps are signed on the maintainer's Mac.
 - A workflow from an outside contributor's PR waits for the owner's approval and gets a read-only token. No workflow uses `pull_request_target`.
 
 ## The tag rule
@@ -53,8 +53,70 @@ Known risk (accepted by the owner on 2026-11-30): `release.yml` (from upstream) 
 
 - The update feed is the fork's own GitHub Releases (`publish` in [`electron-builder.yml`](../electron-builder.yml), `owner: cnovelles`). A packaged fork app never reads upstream's releases.
 - A tag that release-please makes with the default `GITHUB_TOKEN` does not start other workflows. Thus the tag does not start `release.yml`.
-- The macOS job of `release.yml` needs a Developer ID certificate and notarization secrets. The fork does not have them yet. Until it does, build the Mac app locally and do not publish a Mac update feed.
-- An auto-update needs `latest-mac.yml` and the ZIP in the release. A release without them gives an updater log line, and the app keeps working.
+- The macOS job of `release.yml` needs a Developer ID certificate and notarization secrets on GitHub. The fork does not put them there. The Mac apps are signed and notarized on the maintainer's Mac (see "Build and sign the installers by hand").
+- An auto-update needs the `latest*.yml` feeds and the ZIP (Mac) in the release. A release without them gives an updater log line, and the app keeps working.
+
+## Build and sign the installers by hand
+
+Owner decisions (2026-12-02): the Developer ID certificate stays in the login keychain of the maintainer's Mac. It does not go to GitHub. The Windows installer ships unsigned, with a note on the website.
+
+| Platform             | Files                                                      | Where it is built                                                | Signing                                               |
+| -------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------- |
+| macOS, Apple Silicon | `OrbiTutor-<v>-arm64.dmg`, `OrbiTutor-<v>-arm64-mac.zip`   | GitHub Actions `macos-26` (arm64), a manual run of `release.yml` | Signed, notarized and stapled on the maintainer's Mac |
+| macOS, Intel         | `OrbiTutor-<v>-x64.dmg`, `OrbiTutor-<v>-x64-mac.zip`       | The maintainer's Intel Mac                                       | Signed, notarized and stapled there                   |
+| Windows, x64         | `OrbiTutor-<v>-x64-setup.exe`                              | GitHub Actions `windows-2025`, the same run                      | Unsigned                                              |
+| Linux, x64           | `OrbiTutor-<v>-x86_64.AppImage`, `OrbiTutor-<v>-amd64.deb` | GitHub Actions `ubuntu-24.04`, the same run                      | None                                                  |
+
+Plus the blockmaps and the three feeds: `latest-mac.yml` (both Mac ZIPs in one file), `latest.yml` and `latest-linux.yml`. A release has 15 files: 6 installers, 1 Mac ZIP for each arch, 5 blockmaps (the AppImage has its blockmap inside the file) and 3 feeds. Version 0.8.0 was the first release made this way (2026-12-03). Each arch is built on its own arch, because Next traces the native modules of the build machine. The website links to these exact names (`docs/WEBSITE.md` in the phone repo).
+
+### One-time setup on the Mac
+
+1. Check that the keychain has the certificate: `security find-identity -v -p codesigning` must show one `Developer ID Application: … (52B7323R6Q)`.
+2. Make an app-specific password for your Apple ID at account.apple.com, Sign-In and Security, App-Specific Passwords.
+3. Make the notary profile. The command asks for the app-specific password. Type it there, and do not put it in a file or a chat:
+
+   ```bash
+   xcrun notarytool store-credentials OrbiTutorNotary --apple-id <your Apple ID> --team-id 52B7323R6Q
+   ```
+
+4. Check it: `xcrun notarytool history --keychain-profile OrbiTutorNotary`.
+
+The package script `desktop:dist` is upstream's (its team id and profile name are upstream's). The fork does not use it for releases.
+
+### Steps for each release
+
+1. Merge the release PR. release-please makes the tag and the draft (see "How a release starts").
+2. Start the manual run of `release.yml` on the tag. It is artifact-only: it never makes or changes a release.
+
+   ```bash
+   gh workflow run release.yml --repo cnovelles/learnharness --ref v<version>
+   ```
+
+   If the `macos-26` job says "not acquired by Runner", GitHub had no arm64 Mac free. Re-run only that job.
+
+3. Make a build folder outside your home folder, because Next writes the absolute build path into `server.js`. The script refuses a path with your user name.
+
+   ```bash
+   git worktree add --detach /Users/Shared/orbitutor-build/v<version> v<version>
+   ```
+
+4. In that folder, do steps 1–6 of the build pipeline in [Desktop builds and releases](desktop-release.md): `npm ci`, `npm run plugins:setup`, `npm run build`, the provider smoke test, `node scripts/build-server.mjs` and `node scripts/smoke-server.mjs --electron`.
+5. Build, sign and notarize the Intel files: `node scripts/fork-mac-release.mjs x64`. Then move `dist/` to a folder for the x64 files, because the next step clears `dist/`.
+6. Download the run's artifacts with `gh run download <run id> --repo cnovelles/learnharness`. Sign and notarize the Apple Silicon files: `node scripts/fork-mac-release.mjs arm64 <path>/OrbiTutor-<v>-arm64-mac.zip`.
+7. Merge the two Mac feeds: `node scripts/fork-mac-release.mjs feed <x64 dir> <arm64 dir> <out dir>`.
+8. Check every file (see "Checks"). Then upload all of them to the draft: `gh release upload v<version> <files> --repo cnovelles/learnharness`.
+9. The owner publishes the draft. Then update the website links (phone repo, `docs/WEBSITE.md`, "Desktop downloads").
+
+The script signs, notarizes and staples each app and each DMG. Stapling changes the DMG, so the script writes the new size, SHA-512 and blockmap of the DMG into `latest-mac.yml`. The updater ZIP does not change.
+
+### Checks
+
+- Mac apps and DMGs: `node scripts/fork-mac-release.mjs check <files>`. It needs team `52B7323R6Q`, a Developer ID signature with a secure timestamp, the hardened runtime (apps), `spctl` "Notarized Developer ID", a valid stapled ticket and the right arch (`lipo -archs`).
+- Windows and Linux: the SHA-512 and the size of each file must equal its feed entry (`openssl dgst -sha512 -binary <file> | base64`).
+- The payload: no `.env`, keys or real data, and no home folder path in `Resources/server/standalone/server.js`.
+- The draft: `gh release view v<version> --repo cnovelles/learnharness --json assets` lists every file, and each feed names only uploaded files. `scripts/verify-release.ts` expects upstream's 11 files (arm64 only), so it does not fit a fork release with the Intel files.
+
+Known: the server payload holds the repo's `tests/` folder (also in upstream builds), with a test TLS key from `tests/fixtures/security-tls/`. No runtime code uses it, and it is public in the repo.
 
 ## Upstream syncs
 
