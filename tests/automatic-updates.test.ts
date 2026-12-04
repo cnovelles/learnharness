@@ -277,6 +277,17 @@ describe("startup, timer, trusted IPC and menu wiring", () => {
 		assert.equal(f.updater.checks, 1);
 	});
 
+	it("Phone Access opens from Settings only for an owned main frame (mobile fork)", async () => {
+		const f = fixture(); await f.run("main()");
+		const sender = f.windows[0]!.webContents;
+		const open = f.handles.get("lh:phone:open")!;
+		f.run("globalThis.phoneOpens = 0; phoneAccess = { ...phoneAccess, openWindow: () => { globalThis.phoneOpens++; } }");
+		assert.throws(() => open({ sender: {}, senderFrame: sender.mainFrame }), /Untrusted/);
+		assert.equal(f.run("globalThis.phoneOpens"), 0);
+		open({ sender, senderFrame: sender.mainFrame });
+		assert.equal(f.run("globalThis.phoneOpens"), 1);
+	});
+
 	it("restart-to-install IPC accepts only a live owned main frame at the exact app origin", async () => {
 		const f = fixture(); await f.run("main()");
 		const win = f.windows[0]!;

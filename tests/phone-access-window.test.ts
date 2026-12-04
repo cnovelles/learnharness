@@ -75,7 +75,7 @@ function fakeElectron() {
 	};
 }
 
-function setup(options: { networkInterfaces?: () => Record<string, any[]>; addressCheckMs?: number; schedule?: (fn: () => void, ms: number) => unknown } = {}) {
+function setup(options: { platform?: string; networkInterfaces?: () => Record<string, any[]>; addressCheckMs?: number; schedule?: (fn: () => void, ms: number) => unknown } = {}) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lh-phone-win-"));
 	const fake = fakeElectron();
 	const access = createPhoneAccess({
@@ -289,7 +289,7 @@ test("trust and forget a local network; only a network of this Mac now can be tr
 	assert.equal(access.store.read().trustedNetworks.length, 1, "no second entry");
 
 	for (const bad of ["10.0.0.0/8", "100.64.0.0/10", "0.0.0.0/0", "nonsense", ""]) {
-		assert.deepEqual(await call("lh:phone:trust-network", bad), { error: "This Mac is not connected to that network now." }, bad);
+		assert.deepEqual(await call("lh:phone:trust-network", bad), { error: "This computer is not connected to that network now." }, bad);
 	}
 	assert.equal(await call("lh:phone:trust-network", 42), null);
 
@@ -300,10 +300,21 @@ test("trust and forget a local network; only a network of this Mac now can be tr
 	await access.stop();
 });
 
+test("only Windows shows the firewall help", async () => {
+	for (const [platform, windows] of [["win32", true], ["darwin", false], ["linux", false]] as const) {
+		const { call, access } = setup({ platform });
+		assert.equal((await call("lh:phone:state")).windows, windows, platform);
+		await access.stop();
+	}
+	const page = fs.readFileSync(new URL("../electron/phone-access.html", import.meta.url), "utf8");
+	assert.match(page, /id="firewall"[^>]* hidden>/);
+	assert.doesNotMatch(page, /\bMac\b/, "the window is the same on Windows and Linux");
+});
+
 test("pairing needs an address that a phone can use", async () => {
 	const { call, access } = setup({ networkInterfaces: LAN_ONLY });
 	await call("lh:phone:set-enabled", true);
-	assert.deepEqual(await call("lh:phone:pair"), { error: "No address here lets a phone connect. Turn on Tailscale on this Mac, or trust this network." });
+	assert.deepEqual(await call("lh:phone:pair"), { error: "No address here lets a phone connect. Turn on Tailscale on this computer, or trust this network." });
 	assert.deepEqual(await call("lh:phone:copy-pairing"), { error: "Show a new QR code first." });
 	await call("lh:phone:trust-network", "192.168.1.0/24");
 	const shown = await call("lh:phone:pair");
@@ -330,7 +341,7 @@ test("a phone with the right code pairs only after Allow in a sheet on the Phone
 	assert.deepEqual(options.buttons, ["Allow", "Don't Allow"]);
 	assert.equal(options.defaultId, 1, "Return does not allow");
 	assert.equal(options.cancelId, 1);
-	assert.equal(options.message, "Allow “Test iPhone” to use OrbiTutor on this Mac?");
+	assert.equal(options.message, "Allow “Test iPhone” to use OrbiTutor on this computer?");
 	assert.match(options.detail, /127\.0\.0\.1/);
 	assert.ok(options.signal instanceof AbortSignal);
 	await access.stop();

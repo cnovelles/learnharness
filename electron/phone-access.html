@@ -31,7 +31,7 @@
 </head>
 <body>
 	<h1>Phone Access</h1>
-	<p>Let your paired phone use OrbiTutor on this Mac while this app is open.</p>
+	<p>Let your paired phone use OrbiTutor on this computer while this app is open.</p>
 
 	<section>
 		<div class="row">
@@ -49,7 +49,8 @@
 			<strong>Pair a phone</strong>
 			<button class="primary" id="pair">Show QR code</button>
 		</div>
-		<div class="warn" id="noTailscale" hidden>No Tailscale address. A phone that pairs now can connect only on a trusted local network. Turn on Tailscale on this Mac first.</div>
+		<div class="warn" id="noTailscale" hidden>No Tailscale address. A phone that pairs now can connect only on a trusted local network. Turn on Tailscale on this computer first.</div>
+		<p class="small" id="firewall" style="margin-top:8px" hidden>If Windows asks about the firewall, allow OrbiTutor on private networks. If your phone cannot connect, open Windows Security, select "Allow an app through firewall", and allow OrbiTutor there. Your home Wi-Fi must be a private network in Windows Settings.</p>
 		<p class="small" id="pairResult" hidden></p>
 		<div id="pairBox" hidden>
 			<div id="qr"></div>
@@ -64,7 +65,7 @@
 	<section id="addressSection" hidden>
 		<strong>Addresses</strong>
 		<ul id="addresses"></ul>
-		<p class="small" style="margin-top:8px">Outside your home network, use Tailscale. All connections are encrypted (HTTPS), and the phone checks the certificate of this Mac.</p>
+		<p class="small" style="margin-top:8px">Outside your home network, use Tailscale. All connections are encrypted (HTTPS), and the phone checks the certificate of this computer.</p>
 	</section>
 
 	<section id="networkSection">

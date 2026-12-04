@@ -30,7 +30,7 @@ function defaultSchedule(fn, ms) {
 	return timer;
 }
 
-function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkInterfaces, addressCheckMs = ADDRESS_CHECK_MS, schedule = defaultSchedule }) {
+function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkInterfaces, platform = process.platform, addressCheckMs = ADDRESS_CHECK_MS, schedule = defaultSchedule }) {
 	const { BrowserWindow, ipcMain, shell, clipboard, dialog } = electron;
 	const store = createPhoneAccessStore(file);
 	let win = null;
@@ -68,7 +68,7 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 				buttons: ["Allow", "Don't Allow"],
 				defaultId: 1,
 				cancelId: 1,
-				message: `Allow “${device.name}” to use OrbiTutor on this Mac?`,
+				message: `Allow “${device.name}” to use OrbiTutor on this computer?`,
 				detail: `A device at ${device.address} used the pairing code. Allow it only if it is your phone. It can then read and send your chats and read your knowledge graph.`,
 				signal: AbortSignal.any([signal, local.signal]),
 			});
@@ -110,6 +110,7 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 			running: gateway.running(),
 			port: state.port,
 			error: lastError,
+			windows: platform === "win32",
 			addresses: addresses.map((a) => ({ ...a, url: `https://${a.address}:${state.port}` })),
 			tailscale: addresses.some((a) => a.kind === "tailscale"),
 			trustedNetworks: state.trustedNetworks.map(({ cidr, trustedAt }) => ({ cidr, trustedAt })),
@@ -156,7 +157,7 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 		if (!fromWindow(event)) return null;
 		if (!gateway.running()) return { error: "Turn on phone access first." };
 		forgetPayload();
-		if (!gateway.addresses().some((a) => a.allowed)) return { error: "No address here lets a phone connect. Turn on Tailscale on this Mac, or trust this network." };
+		if (!gateway.addresses().some((a) => a.allowed)) return { error: "No address here lets a phone connect. Turn on Tailscale on this computer, or trust this network." };
 		const { code, expiresAt } = gateway.startPairing();
 		const payload = gateway.pairingPayload(code);
 		currentPayload = { text: payload, expiresAt };
@@ -185,7 +186,7 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 	ipcMain.handle("lh:phone:trust-network", (event, cidr) => {
 		if (!fromWindow(event) || typeof cidr !== "string") return null;
 		const current = gateway.addresses().find((a) => a.kind === "lan" && a.network === cidr);
-		if (!current) return { error: "This Mac is not connected to that network now." };
+		if (!current) return { error: "This computer is not connected to that network now." };
 		if (!current.trustable) return { error: "This network is too large or not private, so it cannot be trusted. Use Tailscale." };
 		store.update((state) => (state.trustedNetworks.some((n) => n.cidr === cidr) ? state : { ...state, trustedNetworks: [...state.trustedNetworks, { cidr, trustedAt: new Date().toISOString() }] }));
 		log(`phone access: trusted the network ${cidr}`);
@@ -218,6 +219,7 @@ function createPhoneAccess({ electron, file, tlsDir, target, info, log, networkI
 			title: "Phone Access",
 			backgroundColor: "#141414",
 			resizable: true,
+			autoHideMenuBar: true,
 			webPreferences: {
 				contextIsolation: true,
 				sandbox: true,

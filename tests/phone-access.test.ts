@@ -215,6 +215,13 @@ test("a 100.64/10 address on a Wi-Fi interface (carrier NAT) is a local network,
 	assert.equal(connectionAllowed({ localAddress: "100.101.102.103", remoteAddress: "100.90.1.2" }, context), true);
 });
 
+test("Tailscale is known by its interface name on macOS, Windows and Linux", () => {
+	const kind = (name: string) => reachableAddresses({ [name]: [{ address: "100.101.102.103", netmask: "255.255.255.255", family: "IPv4", internal: false }] })[0].kind;
+	for (const name of ["utun4", "Tailscale", "tailscale0"]) assert.equal(kind(name), "tailscale", name);
+	// The same range on another interface is carrier NAT.
+	for (const name of ["Wi-Fi", "Ethernet 2", "wlan0", "Not Tailscale", "Tailscale guest"]) assert.equal(kind(name), "lan", name);
+});
+
 test("only a private network of /16 or smaller can be trusted", () => {
 	for (const cidr of ["192.168.1.0/24", "10.20.0.0/16", "172.16.4.0/22", "10.0.0.8/29"]) assert.equal(trustableNetwork(cidr), true, cidr);
 	for (const cidr of ["10.0.0.0/8", "172.16.0.0/12", "0.0.0.0/0", "8.8.8.0/24", "100.70.0.0/22", "169.254.0.0/16", "100.64.0.0/10", "192.168.1.0/99", "nonsense", null]) assert.equal(trustableNetwork(cidr), false, String(cidr));
@@ -364,7 +371,7 @@ test("pairing: the right code gives a pairing id; the phone polls until the user
 
 		const again = await h.poll(pending.pairingId);
 		assert.equal(again.status, 404, "the token is given one time");
-		assert.deepEqual(await again.json(), { error: "This pairing is not known or has ended. Show a new QR code on the Mac." });
+		assert.deepEqual(await again.json(), { error: "This pairing is not known or has ended. Show a new QR code on the computer." });
 	} finally {
 		await h.close();
 	}
@@ -394,7 +401,7 @@ test("pairing: a phone that the user does not allow gets 403 and no token", asyn
 		const { code } = h.gateway.startPairing();
 		const res = await h.pair(code);
 		assert.equal(res.status, 403);
-		assert.deepEqual(await res.json(), { error: "The Mac did not allow this phone. Show a new QR code on the Mac to try again." });
+		assert.deepEqual(await res.json(), { error: "The computer did not allow this phone. Show a new QR code on the computer to try again." });
 		assert.deepEqual(h.store.read().devices, []);
 		assert.deepEqual(h.paired, []);
 		assert.deepEqual(refused, [{ name: "iPhone", reason: "denied" }]);
@@ -419,7 +426,7 @@ test("pairing: no answer on the Mac in time gives 408 and closes the prompt", as
 		const { code } = h.gateway.startPairing();
 		const res = await h.pair(code);
 		assert.equal(res.status, 408);
-		assert.deepEqual(await res.json(), { error: "No one allowed this phone on the Mac in time. Show a new QR code on the Mac, and then try again." });
+		assert.deepEqual(await res.json(), { error: "No one allowed this phone on the computer in time. Show a new QR code on the computer, and then try again." });
 		assert.equal(seenSignal!.aborted, true, "the prompt is closed");
 		assert.deepEqual(h.store.read().devices, []);
 		assert.deepEqual(refused, [{ name: "iPhone", reason: "timeout" }]);
@@ -494,7 +501,7 @@ test("pairing: a prompt that fails gives 500 with a clear text and no device", a
 		const { code } = h.gateway.startPairing();
 		const res = await h.pair(code);
 		assert.equal(res.status, 500);
-		assert.deepEqual(await res.json(), { error: "The Mac could not ask you to allow this phone. Show a new QR code on the Mac, and then try again." });
+		assert.deepEqual(await res.json(), { error: "The computer could not ask you to allow this phone. Show a new QR code on the computer, and then try again." });
 		assert.deepEqual(h.store.read().devices, []);
 		assert.deepEqual(refused, [{ name: "iPhone", reason: "error" }]);
 		assert.ok(h.logs.some((line) => /no window/.test(line)));
@@ -559,7 +566,7 @@ test("pairing: 10 wrong codes block that address only; the code still pairs from
 		assert.deepEqual(blocked, [{ address: "127.0.0.1" }], "the 10th wrong code blocks the address once");
 		const refused = await h.pair(code);
 		assert.equal(refused.status, 429, "a blocked address cannot pair, also with the right code");
-		assert.deepEqual(await refused.json(), { error: "Too many wrong pairing codes came from this device. Show a new QR code on the Mac." });
+		assert.deepEqual(await refused.json(), { error: "Too many wrong pairing codes came from this device. Show a new QR code on the computer." });
 		assert.equal((await h.pair("bad-10")).status, 429);
 		assert.equal(blocked.length, 1, "the block is reported one time");
 		// Another address still pairs with the same code.
