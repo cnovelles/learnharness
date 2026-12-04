@@ -36,7 +36,8 @@ export function pinnedFetch(pin: string): PinnedFetch {
 				callback(err, socket as never);
 			};
 			const socket = tls.connect({
-				host: options.hostname,
+				// An IPv6 host comes in brackets ("[::1]"); tls.connect takes it without.
+				host: options.hostname.replace(/^\[(.*)\]$/, "$1"),
 				port: Number(options.port) || 443,
 				// The pin is the trust decision, not a CA or a host name.
 				rejectUnauthorized: false,

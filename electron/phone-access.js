@@ -38,8 +38,17 @@ function render(state) {
 			text(code, a.url);
 			const kind = document.createElement("span");
 			kind.className = "small";
-			text(kind, `  ${a.kind === "tailscale" ? "Tailscale" : "Local network"} (${a.interface})`);
+			const where = a.kind === "tailscale" ? "Tailscale" : `Local network ${a.network ?? ""}`.trim();
+			const note = a.allowed ? "" : a.kind === "lan" && !a.trustable ? ". Too large or not private: use Tailscale." : ". Not trusted: a phone cannot connect here.";
+			text(kind, `  ${where} (${a.interface})${note}`);
 			li.append(code, kind);
+			// A local network with a known range can be trusted from here.
+			if (!a.allowed && a.trustable) {
+				const trust = document.createElement("button");
+				text(trust, "Trust this network");
+				trust.addEventListener("click", () => void networkAction(api.trustNetwork(a.network)));
+				li.append(" ", trust);
+			}
 			return li;
 		}),
 	);
@@ -48,6 +57,33 @@ function render(state) {
 		li.className = "small";
 		text(li, "No network address found. Connect to Wi-Fi or Tailscale.");
 		addresses.append(li);
+	}
+
+	const trusted = $("trustedNetworks");
+	trusted.replaceChildren(
+		...state.trustedNetworks.map((n) => {
+			const li = document.createElement("li");
+			li.className = "row";
+			const label = document.createElement("div");
+			const code = document.createElement("code");
+			text(code, n.cidr);
+			const since = document.createElement("div");
+			since.className = "small";
+			text(since, `Trusted ${fmt(n.trustedAt)}`);
+			label.append(code, since);
+			const forget = document.createElement("button");
+			forget.className = "danger";
+			text(forget, "Forget");
+			forget.addEventListener("click", () => void networkAction(api.forgetNetwork(n.cidr)));
+			li.append(label, forget);
+			return li;
+		}),
+	);
+	if (!state.trustedNetworks.length) {
+		const li = document.createElement("li");
+		li.className = "small";
+		text(li, "No trusted local networks. Phones can connect only over Tailscale.");
+		trusted.append(li);
 	}
 
 	const devices = $("devices");
@@ -61,7 +97,10 @@ function render(state) {
 			const seen = document.createElement("div");
 			seen.className = "small";
 			text(seen, `Paired ${fmt(d.createdAt)} · last seen ${fmt(d.lastSeenAt)}`);
-			info.append(name, seen);
+			const expiry = document.createElement("div");
+			expiry.className = "small";
+			text(expiry, `Removed if not used for ${state.expiryDays} days.`);
+			info.append(name, seen, expiry);
 			// The phone got no Tailscale address when it paired.
 			if (d.tailscale === false) {
 				const lan = document.createElement("div");
@@ -88,6 +127,16 @@ function render(state) {
 	}
 }
 
+async function networkAction(pending) {
+	const result = await pending;
+	if (!result || result.error) {
+		$("error").hidden = false;
+		text($("error"), result?.error ?? "The network change failed.");
+		return;
+	}
+	render(result);
+}
+
 function hidePair() {
 	clearInterval(pairTimer);
 	pairTimer = null;
@@ -112,7 +161,7 @@ async function showPair() {
 	const tick = () => {
 		const left = Math.max(0, Math.round((result.expiresAt - Date.now()) / 1000));
 		text($("pairDetail"), left > 0
-			? `Scan this code with the OrbiTutor phone app. It works one time and expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}.`
+			? `Scan this code with the OrbiTutor phone app, then click Allow on this Mac. It works one time and expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}.`
 			: "This code has expired. Show a new one.");
 		if (left === 0) clearInterval(pairTimer);
 	};
@@ -140,10 +189,20 @@ $("copyPairing").addEventListener("click", async () => {
 	setTimeout(() => text($("copyPairing"), "Copy pairing text"), 2000);
 });
 api.onChanged(render);
-api.onPairCancelled(() => {
+const REFUSED = {
+	denied: (name) => `You did not allow ${name}. To pair a phone, show a new QR code.`,
+	timeout: (name) => `No one allowed ${name} in time. To pair a phone, show a new QR code.`,
+	left: (name) => `${name} stopped the pairing. To pair a phone, show a new QR code.`,
+	error: () => "The Mac could not ask you to allow the phone. Show a new QR code, and then try again.",
+};
+api.onPairRefused((info) => {
 	hidePair();
 	$("pairResult").hidden = false;
-	text($("pairResult"), "Someone entered too many wrong codes, so the code was cancelled. Show a new QR code.");
+	text($("pairResult"), (REFUSED[info.reason] ?? REFUSED.error)(info.name));
+});
+api.onPairBlocked((info) => {
+	$("pairResult").hidden = false;
+	text($("pairResult"), `A device at ${info.address} entered too many wrong codes. It cannot use this code. If this is not your phone, do not trust this network.`);
 });
 api.onPaired((device) => {
 	hidePair();

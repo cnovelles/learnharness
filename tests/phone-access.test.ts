@@ -8,9 +8,10 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { PinMismatchError, pinnedFetch } from "./helpers/pinned-fetch.ts";
+import { pairAndPoll } from "./helpers/phone-pair.ts";
 
 const require = createRequire(import.meta.url);
-const { createPhoneAccessStore, createPhoneGateway, phoneRouteAllowed, phoneWriteFor, checkFolderAction, reachableAddresses, hashToken, PAIRING_TTL_MS, PROTOCOL, MAX_FOLDERS, MAX_FOLDER_TEXT } = require("../electron/phone-access.cjs");
+const { createPhoneAccessStore, createPhoneGateway, connectionAllowed, trustableNetwork, phoneRouteAllowed, phoneWriteFor, checkFolderAction, reachableAddresses, hashToken, PAIRING_TTL_MS, PAIR_CONFIRM_MS, PAIR_POLL_MS, TOKEN_IDLE_EXPIRY_MS, PROTOCOL, MAX_FOLDERS, MAX_FOLDER_TEXT } = require("../electron/phone-access.cjs");
 const { createCertificate, loadOrCreateCertificate, spkiPin, checkPair } = require("../electron/phone-access-tls.cjs");
 
 
@@ -85,6 +86,30 @@ test("allowlist refuses credentials, providers, prompts, settings writes, delete
 	]) assert.equal(phoneRouteAllowed(method, p), false, `${method} ${p}`);
 });
 
+test("allowlist decodes the path once before the traversal check", () => {
+	for (const [method, p] of [
+		["GET", "/api/chats/%2e%2e%2fkeys"],
+		["GET", "/api/chats/%2E%2E%2Fkeys"],
+		["GET", "/api/chats/.%2e%2fkeys"],
+		["GET", "/api/chats/%2fkeys"],
+		["GET", "/api/chats/a%5ckeys"],
+		["GET", "/api/chats/a\\keys"],
+		["GET", "/api/chats/a%00b"],
+		["GET", "/api/chats/a%0ab"],
+		["GET", "/api/chats/a%7fb"],
+		// Not valid percent encoding: refused, never guessed.
+		["GET", "/api/chats/%E0%A4%A"],
+		["GET", "/api/chats/%zz"],
+		["POST", "/api/graph/sources%2f..%2fimport"],
+	]) {
+		assert.equal(phoneRouteAllowed(method, p), false, `${method} ${p}`);
+		assert.equal(phoneWriteFor(method, p), null, `${method} ${p}`);
+	}
+	// One decode only: an encoded percent sign stays a plain chat id.
+	assert.equal(phoneRouteAllowed("GET", "/api/chats/chat%2520a"), true);
+	assert.equal(phoneRouteAllowed("GET", "/api/chats/chat%20a"), true);
+});
+
 // ─── Unit: phone writes (D-015) ──────────────────────────────────────────
 
 test("phone writes: only POST /api/graph/sources has a checked body", () => {
@@ -141,7 +166,7 @@ test("folder check: wrong shapes, extra keys, long or multi-line names are refus
 test("store starts empty, writes owner-only and keeps token hashes only", () => {
 	const file = tempFile();
 	const store = createPhoneAccessStore(file);
-	assert.deepEqual(store.read(), { version: 1, enabled: false, port: 47821, devices: [] });
+	assert.deepEqual(store.read(), { version: 1, enabled: false, port: 47821, devices: [], trustedNetworks: [] });
 	store.update((s: any) => ({ ...s, enabled: true, devices: [{ id: "dev_1", name: "Phone", tokenHash: hashToken("tok"), createdAt: "x", lastSeenAt: "x" }] }));
 	assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 	assert.equal(store.read().enabled, true);
@@ -155,6 +180,71 @@ test("store refuses a newer format and drops malformed devices", () => {
 	assert.throws(() => createPhoneAccessStore(file).read(), /newer/);
 	fs.writeFileSync(file, JSON.stringify({ version: 1, enabled: true, devices: [null, { id: 3 }, { id: "ok", tokenHash: "aa" }] }));
 	assert.deepEqual(createPhoneAccessStore(file).read().devices.map((d: any) => d.id), ["ok"]);
+	fs.writeFileSync(file, JSON.stringify({ version: 1, trustedNetworks: [null, "10.0.0.0/8", { cidr: "192.168.1.0/24", trustedAt: "x" }, { cidr: "192.168.1.0/99" }, { cidr: "nonsense" }] }));
+	assert.deepEqual(createPhoneAccessStore(file).read().trustedNetworks, [{ cidr: "192.168.1.0/24", trustedAt: "x" }]);
+});
+
+// ─── Unit: networks (item 3: Tailscale and trusted networks only) ────────
+
+test("addresses carry the network of each local address", () => {
+	const result = reachableAddresses({
+		en0: [{ address: "192.168.1.20", netmask: "255.255.255.0", family: "IPv4", internal: false }],
+		en1: [{ address: "10.20.30.40", netmask: "255.255.0.0", cidr: "10.20.30.40/16", family: "IPv4", internal: false }],
+		en2: [{ address: "172.16.5.9", family: "IPv4", internal: false }],
+		utun4: [{ address: "100.101.102.103", netmask: "255.255.255.255", family: "IPv4", internal: false }],
+	});
+	assert.deepEqual(result.map((a: any) => [a.address, a.kind, a.network]), [
+		["100.101.102.103", "tailscale", "100.64.0.0/10"],
+		["192.168.1.20", "lan", "192.168.1.0/24"],
+		["10.20.30.40", "lan", "10.20.0.0/16"],
+		["172.16.5.9", "lan", null],
+	]);
+});
+
+test("a 100.64/10 address on a Wi-Fi interface (carrier NAT) is a local network, not Tailscale", () => {
+	const addresses = reachableAddresses({
+		en0: [{ address: "100.70.1.5", netmask: "255.255.252.0", family: "IPv4", internal: false }],
+		utun4: [{ address: "100.101.102.103", netmask: "255.255.255.255", family: "IPv4", internal: false }],
+	});
+	assert.deepEqual(addresses.map((a: any) => [a.address, a.kind, a.network]), [
+		["100.101.102.103", "tailscale", "100.64.0.0/10"],
+		["100.70.1.5", "lan", "100.70.0.0/22"],
+	]);
+	const context = { addresses, trustedNetworks: [{ cidr: "100.70.0.0/22" }] };
+	assert.equal(connectionAllowed({ localAddress: "100.70.1.5", remoteAddress: "100.70.1.9" }, context), false, "a carrier-NAT network cannot be trusted");
+	assert.equal(connectionAllowed({ localAddress: "100.101.102.103", remoteAddress: "100.90.1.2" }, context), true);
+});
+
+test("only a private network of /16 or smaller can be trusted", () => {
+	for (const cidr of ["192.168.1.0/24", "10.20.0.0/16", "172.16.4.0/22", "10.0.0.8/29"]) assert.equal(trustableNetwork(cidr), true, cidr);
+	for (const cidr of ["10.0.0.0/8", "172.16.0.0/12", "0.0.0.0/0", "8.8.8.0/24", "100.70.0.0/22", "169.254.0.0/16", "100.64.0.0/10", "192.168.1.0/99", "nonsense", null]) assert.equal(trustableNetwork(cidr), false, String(cidr));
+	const file = tempFile();
+	fs.writeFileSync(file, JSON.stringify({ version: 1, trustedNetworks: [{ cidr: "10.0.0.0/8" }, { cidr: "192.168.1.0/24" }] }));
+	assert.deepEqual(createPhoneAccessStore(file).read().trustedNetworks.map((n: any) => n.cidr), ["192.168.1.0/24"], "the store drops a network that cannot be trusted");
+});
+
+test("connections: loopback, Tailscale to Tailscale, and trusted local networks only", () => {
+	const addresses = reachableAddresses({
+		en0: [{ address: "192.168.1.20", netmask: "255.255.255.0", family: "IPv4", internal: false }],
+		en1: [{ address: "10.0.0.7", netmask: "255.255.255.0", family: "IPv4", internal: false }],
+		utun4: [{ address: "100.101.102.103", netmask: "255.255.255.255", family: "IPv4", internal: false }],
+	});
+	const trusted = { addresses, trustedNetworks: [{ cidr: "192.168.1.0/24" }] };
+	const none = { addresses, trustedNetworks: [] };
+	const allowed = (local: string, remote: string, context = trusted) => connectionAllowed({ localAddress: local, remoteAddress: remote }, context);
+	assert.equal(allowed("127.0.0.1", "127.0.0.1", none), true, "this Mac itself");
+	assert.equal(allowed("::ffff:127.0.0.1", "::ffff:127.0.0.1", none), true);
+	assert.equal(allowed("100.101.102.103", "100.90.1.2", none), true, "Tailscale is always allowed");
+	assert.equal(allowed("100.101.102.103", "192.168.1.33", none), false, "Tailscale address, but not from the tailnet");
+	assert.equal(allowed("192.168.1.20", "192.168.1.33", none), false, "no trusted network");
+	assert.equal(allowed("192.168.1.20", "192.168.1.33"), true, "the trusted network");
+	assert.equal(allowed("::ffff:192.168.1.20", "::ffff:192.168.1.33"), true);
+	assert.equal(allowed("192.168.1.20", "192.168.2.33"), false, "from outside the trusted network");
+	assert.equal(allowed("10.0.0.7", "10.0.0.8"), false, "another, untrusted network");
+	assert.equal(allowed("192.168.1.99", "192.168.1.33"), false, "not an address of this Mac now");
+	assert.equal(allowed("", "192.168.1.33"), false);
+	assert.equal(allowed("192.168.1.20", ""), false);
+	assert.equal(allowed("fe80::1", "fe80::2"), false, "no IPv6 outside loopback");
 });
 
 test("addresses list Tailscale first and skip loopback and IPv6", () => {
@@ -170,7 +260,9 @@ test("addresses list Tailscale first and skip loopback and IPv6", () => {
 
 interface Seen { method: string; url: string; headers: http.IncomingHttpHeaders; body: string }
 
-async function harness(options: { now?: () => number; upstream?: http.RequestListener; onPairingCancelled?: (reason: string) => void; networkInterfaces?: () => Record<string, any[]>; writeBodyTimeoutMs?: number } = {}) {
+type Confirm = (device: { name: string; address: string }, signal: AbortSignal) => Promise<boolean>;
+
+async function harness(options: { confirmPairing?: Confirm | null; confirmTimeoutMs?: number; pairGoneMs?: number; pairResultKeepMs?: number; onPairingRefused?: (info: { name: string; reason: string }) => void; allowLoopback?: boolean | (() => boolean); host?: string; now?: () => number; upstream?: http.RequestListener; onPairingBlocked?: (info: { address: string }) => void; networkInterfaces?: () => Record<string, any[]>; writeBodyTimeoutMs?: number } = {}) {
 	const seen: Seen[] = [];
 	const upstream = http.createServer(options.upstream ?? ((req, res) => {
 		const chunks: Buffer[] = [];
@@ -188,8 +280,8 @@ async function harness(options: { now?: () => number; upstream?: http.RequestLis
 	const paired: Array<{ id: string; name: string }> = [];
 	const tlsDir = path.join(path.dirname(storeFile), "tls");
 	const logs: string[] = [];
-	const gateway = createPhoneGateway({ store, tlsDir, log: (line: string) => logs.push(line), target: () => ({ url: upstreamURL, secret: SECRET }), info: { name: "test-mac", version: "0.0.0" }, now: options.now, onPaired: (d: { id: string; name: string }) => paired.push(d), onPairingCancelled: options.onPairingCancelled, networkInterfaces: options.networkInterfaces, writeBodyTimeoutMs: options.writeBodyTimeoutMs });
-	const addr = await gateway.start({ host: "127.0.0.1", port: 0 });
+	const gateway = createPhoneGateway({ store, tlsDir, log: (line: string) => logs.push(line), target: () => ({ url: upstreamURL, secret: SECRET }), info: { name: "test-mac", version: "0.0.0" }, now: options.now, onPaired: (d: { id: string; name: string }) => paired.push(d), onPairingBlocked: options.onPairingBlocked, networkInterfaces: options.networkInterfaces, writeBodyTimeoutMs: options.writeBodyTimeoutMs, allowLoopback: options.allowLoopback, confirmPairing: options.confirmPairing === null ? undefined : (options.confirmPairing ?? (async () => true)), confirmTimeoutMs: options.confirmTimeoutMs, pairGoneMs: options.pairGoneMs, pairResultKeepMs: options.pairResultKeepMs, onPairingRefused: options.onPairingRefused });
+	const addr = await gateway.start({ host: options.host ?? "127.0.0.1", port: 0 });
 	const base = `https://127.0.0.1:${addr.port}`;
 	const fetch = pinnedFetch(gateway.pin());
 	const close = async () => {
@@ -197,8 +289,12 @@ async function harness(options: { now?: () => number; upstream?: http.RequestLis
 		await gateway.stop();
 		await new Promise<void>((r) => upstream.close(() => r()));
 	};
-	const pair = async (code: string) => fetch(`${base}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName: "iPhone" }) });
-	return { seen, store, tlsDir, gateway, base, close, pair, upstream, paired, fetch, logs };
+	// The whole pairing, as the phone does it: POST, then poll until the Mac answers.
+	const pair = async (code: string, origin = base) => pairAndPoll(fetch, origin, { code, deviceName: "iPhone" });
+	// The POST only (202 with a pairing id, or a refusal).
+	const startPair = async (code: string, origin = base) => fetch(`${origin}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName: "iPhone" }) });
+	const poll = async (pairingId: string) => fetch(`${base}/phone/v1/pair/${pairingId}`);
+	return { seen, store, tlsDir, gateway, base, port: addr.port as number, close, pair, startPair, poll, upstream, paired, fetch, logs };
 }
 
 test("pairing: one use, no code without a session, wrong code refused", async () => {
@@ -223,6 +319,222 @@ test("pairing: one use, no code without a session, wrong code refused", async ()
 	}
 });
 
+// ─── Item 5: the Mac allows each new phone (poll, like RFC 8628) ─────────
+
+const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+
+test("pairing: the right code gives a pairing id; the phone polls until the user allows it", async () => {
+	let allow!: (value: boolean) => void;
+	const asked: Array<{ name: string; address: string }> = [];
+	const h = await harness({ confirmPairing: (device) => {
+		asked.push(device);
+		return new Promise<boolean>((r) => (allow = r));
+	} });
+	try {
+		const { code } = h.gateway.startPairing();
+		const start = await h.startPair(code);
+		assert.equal(start.status, 202);
+		const pending = await start.json();
+		assert.equal(pending.status, "pending");
+		assert.match(pending.pairingId, /^[A-Za-z0-9_-]{43}$/);
+		assert.equal(pending.pollAfterMs, PAIR_POLL_MS);
+		assert.equal(pending.expiresInMs, PAIR_CONFIRM_MS);
+		assert.equal(pending.protocol, 3);
+		assert.deepEqual(Object.keys(pending).sort(), ["expiresInMs", "pairingId", "pollAfterMs", "protocol", "status"], "no token before Allow");
+		while (!asked.length) await tick();
+		assert.deepEqual(asked, [{ name: "iPhone", address: "127.0.0.1" }]);
+		assert.equal((await h.startPair(code)).status, 401, "the code is spent once the Mac asks");
+
+		const waiting = await h.poll(pending.pairingId);
+		assert.equal(waiting.status, 202);
+		assert.deepEqual(await waiting.json(), { status: "pending", pollAfterMs: PAIR_POLL_MS });
+		assert.deepEqual(h.store.read().devices, [], "no device before the user allows it");
+
+		allow(true);
+		await tick();
+		const done = await h.poll(pending.pairingId);
+		assert.equal(done.status, 200);
+		const body = await done.json();
+		assert.equal(body.status, "paired");
+		assert.equal(body.protocol, 3);
+		assert.match(body.token, /^[A-Za-z0-9_-]{40,}$/);
+		assert.equal(h.store.read().devices.length, 1);
+		assert.equal(h.store.read().devices[0].tokenHash, hashToken(body.token));
+		assert.deepEqual(h.paired.map((d) => d.name), ["iPhone"]);
+
+		const again = await h.poll(pending.pairingId);
+		assert.equal(again.status, 404, "the token is given one time");
+		assert.deepEqual(await again.json(), { error: "This pairing is not known or has ended. Show a new QR code on the Mac." });
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: an unknown or malformed pairing id gives 404 and never pairs", async () => {
+	const h = await harness();
+	try {
+		for (const id of ["x".repeat(43), "short", "a/b", "a%20b", "x".repeat(44)]) {
+			const res = await h.poll(id);
+			assert.equal(res.status, 404, id);
+		}
+		// The URL parser resolves "%2e%2e" to "/phone/v1/": not a pairing, so the token check answers.
+		assert.equal((await h.poll("%2e%2e")).status, 401);
+		const res = await h.fetch(`${h.base}/phone/v1/pair/${"y".repeat(43)}`, { method: "POST" });
+		assert.equal(res.status, 401, "only GET polls a pairing; any other method needs a token");
+		assert.deepEqual(h.store.read().devices, []);
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: a phone that the user does not allow gets 403 and no token", async () => {
+	const refused: Array<{ name: string; reason: string }> = [];
+	const h = await harness({ confirmPairing: async () => false, onPairingRefused: (info) => refused.push(info) });
+	try {
+		const { code } = h.gateway.startPairing();
+		const res = await h.pair(code);
+		assert.equal(res.status, 403);
+		assert.deepEqual(await res.json(), { error: "The Mac did not allow this phone. Show a new QR code on the Mac to try again." });
+		assert.deepEqual(h.store.read().devices, []);
+		assert.deepEqual(h.paired, []);
+		assert.deepEqual(refused, [{ name: "iPhone", reason: "denied" }]);
+		assert.equal((await h.startPair(code)).status, 401, "the code is spent");
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: no answer on the Mac in time gives 408 and closes the prompt", async () => {
+	const refused: Array<{ name: string; reason: string }> = [];
+	let seenSignal = null as AbortSignal | null;
+	const h = await harness({
+		confirmTimeoutMs: 50,
+		confirmPairing: (_device, signal) => {
+			seenSignal = signal;
+			return new Promise<boolean>((resolve) => signal.addEventListener("abort", () => resolve(false)));
+		},
+		onPairingRefused: (info) => refused.push(info),
+	});
+	try {
+		const { code } = h.gateway.startPairing();
+		const res = await h.pair(code);
+		assert.equal(res.status, 408);
+		assert.deepEqual(await res.json(), { error: "No one allowed this phone on the Mac in time. Show a new QR code on the Mac, and then try again." });
+		assert.equal(seenSignal!.aborted, true, "the prompt is closed");
+		assert.deepEqual(h.store.read().devices, []);
+		assert.deepEqual(refused, [{ name: "iPhone", reason: "timeout" }]);
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: a short network gap while the phone polls does not end the pairing", async () => {
+	let allow!: (value: boolean) => void;
+	const h = await harness({ pairGoneMs: 200, confirmPairing: () => new Promise<boolean>((r) => (allow = r)) });
+	try {
+		const { code } = h.gateway.startPairing();
+		const { pairingId } = await (await h.startPair(code)).json();
+		await tick(120); // no poll for a while, but less than pairGoneMs
+		assert.equal((await h.poll(pairingId)).status, 202);
+		await tick(120);
+		allow(true);
+		await tick();
+		assert.equal((await h.poll(pairingId)).status, 200, "the pairing survived the gaps");
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: a phone that stops polling closes the prompt; a late Allow adds nothing", async () => {
+	const refused: Array<{ name: string; reason: string }> = [];
+	let allow!: (value: boolean) => void;
+	let seenSignal = null as AbortSignal | null;
+	const h = await harness({
+		pairGoneMs: 40,
+		confirmPairing: (_device, signal) => {
+			seenSignal = signal;
+			return new Promise<boolean>((r) => (allow = r));
+		},
+		onPairingRefused: (info) => refused.push(info),
+	});
+	try {
+		const { code } = h.gateway.startPairing();
+		const { pairingId } = await (await h.startPair(code)).json();
+		while (!seenSignal?.aborted) await tick();
+		allow(true);
+		await tick(20);
+		assert.equal((await h.poll(pairingId)).status, 404);
+		assert.deepEqual(h.store.read().devices, [], "no token for a phone that left");
+		assert.deepEqual(refused, [{ name: "iPhone", reason: "left" }]);
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: an allowed phone that never collects its token gets no device", async () => {
+	const refused: Array<{ name: string; reason: string }> = [];
+	const h = await harness({ pairGoneMs: 10_000, pairResultKeepMs: 40, confirmPairing: async () => true, onPairingRefused: (info) => refused.push(info) });
+	try {
+		const { code } = h.gateway.startPairing();
+		const { pairingId } = await (await h.startPair(code)).json();
+		await tick(100);
+		assert.equal((await h.poll(pairingId)).status, 404);
+		assert.deepEqual(h.store.read().devices, []);
+		assert.deepEqual(h.paired, []);
+		assert.deepEqual(refused, [{ name: "iPhone", reason: "left" }]);
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: a prompt that fails gives 500 with a clear text and no device", async () => {
+	const refused: Array<{ name: string; reason: string }> = [];
+	const h = await harness({ confirmPairing: async () => { throw new Error("no window"); }, onPairingRefused: (info) => refused.push(info) });
+	try {
+		const { code } = h.gateway.startPairing();
+		const res = await h.pair(code);
+		assert.equal(res.status, 500);
+		assert.deepEqual(await res.json(), { error: "The Mac could not ask you to allow this phone. Show a new QR code on the Mac, and then try again." });
+		assert.deepEqual(h.store.read().devices, []);
+		assert.deepEqual(refused, [{ name: "iPhone", reason: "error" }]);
+		assert.ok(h.logs.some((line) => /no window/.test(line)));
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: with no way to ask, the gateway allows no phone", async () => {
+	const h = await harness({ confirmPairing: null });
+	try {
+		const { code } = h.gateway.startPairing();
+		assert.equal((await h.pair(code)).status, 403);
+		assert.deepEqual(h.store.read().devices, []);
+	} finally {
+		await h.close();
+	}
+});
+
+test("pairing: a gateway stopped while the Mac asks adds no device", async () => {
+	let allow!: (value: boolean) => void;
+	let seenSignal = null as AbortSignal | null;
+	const h = await harness({ confirmPairing: (_device, signal) => {
+		seenSignal = signal;
+		return new Promise<boolean>((r) => (allow = r));
+	} });
+	try {
+		const { code } = h.gateway.startPairing();
+		await h.startPair(code);
+		while (!seenSignal) await tick();
+		await h.gateway.stop();
+		assert.equal(seenSignal!.aborted, true, "the prompt is closed");
+		allow(true);
+		await tick(20);
+		assert.deepEqual(h.store.read().devices, []);
+	} finally {
+		await h.close();
+	}
+});
+
 test("pairing: an expired code is refused", async () => {
 	let t = 1_000_000;
 	const h = await harness({ now: () => t });
@@ -235,17 +547,25 @@ test("pairing: an expired code is refused", async () => {
 	}
 });
 
-test("pairing: 10 wrong codes cancel the active code; a new code works at once", async () => {
-	const cancelled: string[] = [];
-	const h = await harness({ onPairingCancelled: (reason: string) => cancelled.push(reason) });
+test("pairing: 10 wrong codes block that address only; the code still pairs from another address", async () => {
+	const blocked: Array<{ address: string }> = [];
+	// "::" takes IPv4 (127.0.0.1) and IPv6 (::1): two remote addresses on one Mac.
+	const h = await harness({ host: "::", onPairingBlocked: (info: { address: string }) => blocked.push(info) });
 	try {
-		const first = h.gateway.startPairing();
+		const { code } = h.gateway.startPairing();
 		for (let i = 0; i < 9; i++) assert.equal((await h.pair(`bad-${i}`)).status, 401);
-		assert.deepEqual(cancelled, [], "9 wrong codes do not cancel");
+		assert.deepEqual(blocked, [], "9 wrong codes do not block");
 		assert.equal((await h.pair("bad-9")).status, 401);
-		assert.deepEqual(cancelled, ["too-many-attempts"]);
-		assert.equal((await h.pair(first.code)).status, 401, "the cancelled code no longer pairs");
-		// No global lockout: a new code starts at zero and pairs at once.
+		assert.deepEqual(blocked, [{ address: "127.0.0.1" }], "the 10th wrong code blocks the address once");
+		const refused = await h.pair(code);
+		assert.equal(refused.status, 429, "a blocked address cannot pair, also with the right code");
+		assert.deepEqual(await refused.json(), { error: "Too many wrong pairing codes came from this device. Show a new QR code on the Mac." });
+		assert.equal((await h.pair("bad-10")).status, 429);
+		assert.equal(blocked.length, 1, "the block is reported one time");
+		// Another address still pairs with the same code.
+		const ok = await h.pair(code, `https://[::1]:${h.port}`);
+		assert.equal(ok.status, 200);
+		// A new code clears the block.
 		const second = h.gateway.startPairing();
 		assert.equal((await h.pair(second.code)).status, 200);
 	} finally {
@@ -334,6 +654,54 @@ test("ping answers a paired phone; a revoked phone is refused", async () => {
 		assert.equal((await h.fetch(`${h.base}/phone/v1/ping`, { headers: { authorization: `Bearer ${token}` } })).status, 401);
 	} finally {
 		await h.close();
+	}
+});
+
+test("a token not used for 30 days expires: 401, and the device is removed", async () => {
+	let t = Date.parse("2026-12-01T00:00:00Z");
+	const h = await harness({ now: () => t });
+	try {
+		assert.equal(TOKEN_IDLE_EXPIRY_MS, 30 * 24 * 60 * 60 * 1000);
+		const token = await pairedToken(h);
+		const ping = () => h.fetch(`${h.base}/phone/v1/ping`, { headers: { authorization: `Bearer ${token}` } });
+		// Each use moves the expiry forward.
+		t += TOKEN_IDLE_EXPIRY_MS - 60_000;
+		assert.equal((await ping()).status, 200, "used one minute before the expiry");
+		t += TOKEN_IDLE_EXPIRY_MS - 60_000;
+		assert.equal((await ping()).status, 200, "the last use started a new 30 days");
+		t += TOKEN_IDLE_EXPIRY_MS + 1;
+		const expired = await ping();
+		assert.equal(expired.status, 401);
+		assert.deepEqual(await expired.json(), { error: "This phone is not paired, or its pairing was removed." });
+		assert.deepEqual(h.store.read().devices, [], "the expired device is removed");
+		assert.ok(h.logs.some((line) => /expired/.test(line)));
+	} finally {
+		await h.close();
+	}
+});
+
+test("expired devices are removed when the gateway starts and when the list is read", async () => {
+	const t = Date.parse("2026-12-01T00:00:00Z");
+	const storeFile = tempFile();
+	const store = createPhoneAccessStore(storeFile);
+	const tlsDir = path.join(path.dirname(storeFile), "tls");
+	loadOrCreateCertificate(tlsDir); // a new certificate would remove every device
+	const old = new Date(t - TOKEN_IDLE_EXPIRY_MS - 1).toISOString();
+	const fresh = new Date(t - 1000).toISOString();
+	store.write({ version: 1, enabled: true, port: 0, devices: [
+		{ id: "dev_old", name: "Old", tokenHash: hashToken("old"), createdAt: old, lastSeenAt: old },
+		{ id: "dev_new", name: "New", tokenHash: hashToken("new"), createdAt: old, lastSeenAt: fresh },
+		{ id: "dev_nodate", name: "No date", tokenHash: hashToken("x") },
+	] });
+	const gateway = createPhoneGateway({ store, tlsDir, target: () => ({ url: "http://127.0.0.1:1" }), now: () => t });
+	await gateway.start({ host: "127.0.0.1", port: 0 });
+	try {
+		assert.deepEqual(store.read().devices.map((d: any) => d.id), ["dev_new"], "a device with no valid date counts as expired");
+		store.update((s: any) => ({ ...s, devices: [...s.devices, { id: "dev_old2", name: "Old 2", tokenHash: hashToken("old2"), createdAt: old, lastSeenAt: old }] }));
+		assert.deepEqual(gateway.devices().map((d: any) => d.id), ["dev_new"]);
+		assert.deepEqual(store.read().devices.map((d: any) => d.id), ["dev_new"]);
+	} finally {
+		await gateway.stop();
 	}
 });
 
@@ -508,12 +876,12 @@ test("the key file is private, a restart keeps the pin, a damaged pair makes a n
 test("the gateway serves HTTPS only; the pairing payload has the pin and https addresses", async () => {
 	const h = await harness();
 	try {
-		assert.equal(PROTOCOL, 2);
+		assert.equal(PROTOCOL, 3, "3: the Mac holds the pair answer until the user allows the phone");
 		const port = new URL(h.base).port;
 		await assert.rejects(fetch(`http://127.0.0.1:${port}/phone/v1/ping`), "no plain HTTP answer");
 		const { code } = h.gateway.startPairing();
 		const payload = JSON.parse(h.gateway.pairingPayload(code));
-		assert.equal(payload.lh, 2);
+		assert.equal(payload.lh, 3);
 		assert.equal(payload.pin, h.gateway.pin());
 		assert.match(payload.pin, /^sha256\/[A-Za-z0-9+/]{43}=$/);
 		for (const url of payload.urls) assert.match(url, /^https:\/\//);
@@ -569,13 +937,68 @@ test("a new certificate removes the paired phones; they must pair again", async 
 	}
 });
 
-const LAN_ONLY = () => ({ en0: [{ address: "192.168.1.20", family: "IPv4", internal: false }] });
-const WITH_TAILSCALE = () => ({ ...LAN_ONLY(), utun4: [{ address: "100.101.102.103", family: "IPv4", internal: false }] });
+const LAN_ONLY = () => ({ en0: [{ address: "192.168.1.20", netmask: "255.255.255.0", family: "IPv4", internal: false }] });
+const WITH_TAILSCALE = () => ({ ...LAN_ONLY(), utun4: [{ address: "100.101.102.103", netmask: "255.255.255.255", family: "IPv4", internal: false }] });
+const trustHome = (store: any) => store.update((s: any) => ({ ...s, trustedNetworks: [{ cidr: "192.168.1.0/24", trustedAt: "2026-12-03T00:00:00.000Z" }] }));
+
+test("a connection that is not allowed closes before TLS; the code is untouched", async () => {
+	const h = await harness({ allowLoopback: false });
+	try {
+		const { code } = h.gateway.startPairing();
+		await assert.rejects(h.pair(code));
+		assert.equal(h.fetch.checks.length, 0, "no TLS handshake took place");
+		assert.ok(h.logs.some((line) => line === "phone access: refused a connection from 127.0.0.1 (not Tailscale or a trusted network)"));
+		assert.ok(!h.logs.some((line) => /TLS handshake failed/.test(line)));
+		await assert.rejects(h.pair(code));
+		assert.equal(h.logs.filter((line) => /refused a connection/.test(line)).length, 1, "one log line for each address");
+		assert.equal(h.seen.length, 0);
+	} finally {
+		await h.close();
+	}
+});
+
+test("a connection that is not allowed any more is closed by a recheck", async () => {
+	let allow = true;
+	const h = await harness({ allowLoopback: () => allow, upstream: (_req, res) => {
+		res.writeHead(200, { "Content-Type": "text/event-stream" });
+		res.write("data: open\n\n"); // and never end
+	} });
+	try {
+		const token = await pairedToken(h);
+		const res = await h.fetch(`${h.base}/api/events`, { headers: { authorization: `Bearer ${token}` } });
+		const reader = res.body!.getReader();
+		await reader.read();
+		h.gateway.recheckConnections();
+		allow = false;
+		h.gateway.recheckConnections();
+		await assert.rejects(async () => {
+			for (;;) if ((await reader.read()).done) throw new Error("ended");
+		});
+		assert.ok(h.logs.some((line) => /refused a connection from 127\.0\.0\.1/.test(line)));
+	} finally {
+		await h.close();
+	}
+});
+
+test("the pairing payload has Tailscale and trusted local addresses only", async () => {
+	const h = await harness({ networkInterfaces: WITH_TAILSCALE });
+	try {
+		const { code } = h.gateway.startPairing();
+		const hosts = () => JSON.parse(h.gateway.pairingPayload(code)).urls.map((u: string) => new URL(u).hostname);
+		assert.deepEqual(hosts(), ["100.101.102.103"], "the local network is not trusted yet");
+		trustHome(h.store);
+		assert.deepEqual(hosts(), ["100.101.102.103", "192.168.1.20"]);
+		assert.deepEqual(h.gateway.addresses().map((a: any) => [a.address, a.allowed]), [["100.101.102.103", true], ["192.168.1.20", true]]);
+	} finally {
+		await h.close();
+	}
+});
 
 test("a device record notes whether its pairing payload had a Tailscale address", async () => {
 	let interfaces: () => Record<string, any[]> = LAN_ONLY;
 	const h = await harness({ networkInterfaces: () => interfaces() });
 	try {
+		trustHome(h.store);
 		const first = h.gateway.startPairing();
 		const lanPayload = JSON.parse(h.gateway.pairingPayload(first.code));
 		assert.deepEqual(lanPayload.urls.map((u: string) => new URL(u).hostname), ["192.168.1.20"]);

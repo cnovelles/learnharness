@@ -10,15 +10,22 @@ contextBridge.exposeInMainWorld("phoneAccess", {
 	cancelPair: () => ipcRenderer.invoke("lh:phone:cancel-pair"),
 	copyPairing: () => ipcRenderer.invoke("lh:phone:copy-pairing"),
 	revoke: (deviceId) => ipcRenderer.invoke("lh:phone:revoke", String(deviceId)),
+	trustNetwork: (cidr) => ipcRenderer.invoke("lh:phone:trust-network", String(cidr)),
+	forgetNetwork: (cidr) => ipcRenderer.invoke("lh:phone:forget-network", String(cidr)),
 	onPaired: (cb) => {
 		const listener = (_event, device) => cb(device);
 		ipcRenderer.on("lh:phone:paired", listener);
 		return () => ipcRenderer.removeListener("lh:phone:paired", listener);
 	},
-	onPairCancelled: (cb) => {
-		const listener = () => cb();
-		ipcRenderer.on("lh:phone:pair-cancelled", listener);
-		return () => ipcRenderer.removeListener("lh:phone:pair-cancelled", listener);
+	onPairRefused: (cb) => {
+		const listener = (_event, info) => cb(info);
+		ipcRenderer.on("lh:phone:pair-refused", listener);
+		return () => ipcRenderer.removeListener("lh:phone:pair-refused", listener);
+	},
+	onPairBlocked: (cb) => {
+		const listener = (_event, info) => cb(info);
+		ipcRenderer.on("lh:phone:pair-blocked", listener);
+		return () => ipcRenderer.removeListener("lh:phone:pair-blocked", listener);
 	},
 	onChanged: (cb) => {
 		const listener = (_event, snapshot) => cb(snapshot);

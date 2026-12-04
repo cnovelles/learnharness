@@ -807,7 +807,7 @@ async function main() {
 
 	// Mobile fork: the phone gateway forwards to the same loopback server.
 	phoneAccess = createPhoneAccess({
-		electron: { BrowserWindow, ipcMain, shell, clipboard },
+		electron: { BrowserWindow, ipcMain, shell, clipboard, dialog },
 		file: path.join(app.getPath("userData"), "phone-access.json"),
 		tlsDir: path.join(app.getPath("userData"), "phone-access-tls"),
 		target: () => ({ url, secret: desktopAPISecret }),

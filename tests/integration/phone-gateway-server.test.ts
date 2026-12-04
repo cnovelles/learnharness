@@ -19,6 +19,7 @@ import { after, before, describe, it } from "node:test";
 import { startFakeProvider, type FakeProvider, type FakeRequest } from "../helpers/fake-openai-provider.ts";
 import { startDevServer, type DevServer } from "../helpers/next-dev-server.ts";
 import { PinMismatchError, pinnedFetch, type PinnedFetch } from "../helpers/pinned-fetch.ts";
+import { pairAndPoll } from "../helpers/phone-pair.ts";
 import { buildAnswer, questionDataForCall } from "../../src/core/question-core.ts";
 
 const require = createRequire(import.meta.url);
@@ -60,6 +61,8 @@ const PRACTICE_TEXT = "Here is your first practice problem: estimate the time be
 let fake: FakeProvider;
 let server: DevServer;
 let gateway: ReturnType<typeof createPhoneGateway>;
+/** The phones that the Mac asked the user to allow. */
+const asked: Array<{ name: string; address: string }> = [];
 let gatewayURL = "";
 /** The phone's fetch: pinned to the pin from the pairing payload. */
 let phone: PinnedFetch;
@@ -182,6 +185,11 @@ before(async () => {
 		target: () => ({ url: server.url, secret: SECRET }),
 		tlsDir: path.join(server.home, "phone-access-tls"),
 		info: { name: "Test Mac", version: "test" },
+		// The user clicks Allow on the Mac (item 5): the gateway gives a token only after it.
+		confirmPairing: async (device: { name: string; address: string }) => {
+			asked.push(device);
+			return true;
+		},
 	});
 	const address: AddressInfo = await gateway.start({ host: "127.0.0.1", port: 0 });
 	gatewayURL = `https://127.0.0.1:${address.port}`;
@@ -199,8 +207,9 @@ describe("phone gateway in front of the real server", { concurrency: false }, ()
 		const { code } = gateway.startPairing();
 		const payload = JSON.parse(gateway.pairingPayload(code));
 		phone = pinnedFetch(payload.pin);
-		const pair = await phone(`${gatewayURL}/phone/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, deviceName: "Test iPhone" }) });
+		const pair = await pairAndPoll(phone, gatewayURL, { code, deviceName: "Test iPhone" });
 		assert.equal(pair.status, 200);
+		assert.deepEqual(asked, [{ name: "Test iPhone", address: "127.0.0.1" }], "the Mac asked the user to allow the phone");
 		const paired = await pair.json();
 		token = paired.token;
 		deviceId = paired.deviceId;
