@@ -141,7 +141,7 @@ const PHONE_WRITES = [
 			const directory = await readJSON("/api/graph/sources");
 			const folders = directory?.organization?.folders;
 			if (!Array.isArray(folders)) throw new Error("the folder list is not valid");
-			return folders.length >= MAX_FOLDERS ? { status: 409, error: `This Mac has the most folders it can keep (${MAX_FOLDERS}). Delete a folder first.`, code: "folder-limit" } : null;
+			return folders.length >= MAX_FOLDERS ? { status: 409, error: `This computer has the most folders it can keep (${MAX_FOLDERS}). Delete a folder first.`, code: "folder-limit" } : null;
 		},
 	},
 ];
@@ -187,6 +187,8 @@ function emptyState() {
 
 /** The Tailscale range (CGNAT). Only the user's own devices have it. */
 const TAILSCALE_NETWORK = "100.64.0.0/10";
+/** The interface that Tailscale makes on macOS, Windows and Linux. */
+const TAILSCALE_INTERFACE = /^(?:utun\d+|Tailscale|tailscale\d+)$/;
 
 /** "::ffff:1.2.3.4" (IPv4 in IPv6) as "1.2.3.4"; other text stays the same. */
 const plainAddress = (address) => (typeof address === "string" && address.startsWith("::ffff:") && address.includes(".") ? address.slice(7) : (address ?? ""));
@@ -305,15 +307,15 @@ function createPhoneAccessStore(file) {
 	return { read, write, update };
 }
 
-/** IPv4 addresses of this Mac, with their network. Tailscale: an address
- * in 100.64.0.0/10 on a utun interface (the Tailscale app on macOS). The
- * same range on a Wi-Fi interface is carrier NAT: a local network. */
+/** IPv4 addresses of this computer, with their network. Tailscale: an
+ * address in 100.64.0.0/10 on a TAILSCALE_INTERFACE. The same range on a
+ * Wi-Fi interface is carrier NAT: a local network. */
 function reachableAddresses(interfaces = os.networkInterfaces()) {
 	const out = [];
 	for (const [name, list] of Object.entries(interfaces)) {
 		for (const entry of list ?? []) {
 			if (entry.internal || (entry.family !== "IPv4" && entry.family !== 4)) continue;
-			const tailscale = /^utun\d+$/.test(name) && inNetwork(entry.address, TAILSCALE_NETWORK);
+			const tailscale = TAILSCALE_INTERFACE.test(name) && inNetwork(entry.address, TAILSCALE_NETWORK);
 			out.push({ address: entry.address, interface: name, kind: tailscale ? "tailscale" : "lan", network: tailscale ? TAILSCALE_NETWORK : networkOf(entry) });
 		}
 	}
@@ -541,7 +543,7 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 		const active = pairing && t <= pairing.expiresAt ? pairing : null;
 		// A blocked address is refused also with the right code.
 		if (active && (active.failures.get(address) ?? 0) >= FAILED_PAIR_LIMIT) {
-			return sendJSON(res, 429, { error: "Too many wrong pairing codes came from this device. Show a new QR code on the Mac." });
+			return sendJSON(res, 429, { error: "Too many wrong pairing codes came from this device. Show a new QR code on the computer." });
 		}
 		const valid = active && code.length > 0 && safeEqualHex(active.codeHash, hashToken(code));
 		if (!valid) {
@@ -557,7 +559,7 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 					}
 				}
 			}
-			return sendJSON(res, 401, { error: "The pairing code is not valid or has expired. Show a new QR code on the Mac." });
+			return sendJSON(res, 401, { error: "The pairing code is not valid or has expired. Show a new QR code on the computer." });
 		}
 		const offeredTailscale = pairing.tailscale;
 		pairing = null; // one use: spent also when the user does not allow the phone
@@ -631,7 +633,7 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 
 	/** GET /phone/v1/pair/<id>: the phone asks for the result of its pairing. */
 	function handlePairPoll(res, pairingId) {
-		const unknown = () => sendJSON(res, 404, { error: "This pairing is not known or has ended. Show a new QR code on the Mac." });
+		const unknown = () => sendJSON(res, 404, { error: "This pairing is not known or has ended. Show a new QR code on the computer." });
 		if (!PAIRING_ID.test(pairingId)) return unknown();
 		const key = hashToken(pairingId);
 		const pending = pendings.get(key);
@@ -641,9 +643,9 @@ function createPhoneGateway({ store, target, tlsDir, info = {}, log = () => {}, 
 			return sendJSON(res, 202, { status: "pending", pollAfterMs: PAIR_POLL_MS });
 		}
 		pending.drop(); // one answer for each pairing
-		if (pending.status === "denied") return sendJSON(res, 403, { error: "The Mac did not allow this phone. Show a new QR code on the Mac to try again." });
-		if (pending.status === "timeout") return sendJSON(res, 408, { error: "No one allowed this phone on the Mac in time. Show a new QR code on the Mac, and then try again." });
-		if (pending.status === "error") return sendJSON(res, 500, { error: "The Mac could not ask you to allow this phone. Show a new QR code on the Mac, and then try again." });
+		if (pending.status === "denied") return sendJSON(res, 403, { error: "The computer did not allow this phone. Show a new QR code on the computer to try again." });
+		if (pending.status === "timeout") return sendJSON(res, 408, { error: "No one allowed this phone on the computer in time. Show a new QR code on the computer, and then try again." });
+		if (pending.status === "error") return sendJSON(res, 500, { error: "The computer could not ask you to allow this phone. Show a new QR code on the computer, and then try again." });
 		if (pending.status !== "allowed") return unknown();
 
 		// Allowed: the token exists only from now, and only this answer carries it.
