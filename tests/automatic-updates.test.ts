@@ -13,7 +13,7 @@ const mainFile = fileURLToPath(new URL("../electron/main.cjs", import.meta.url))
 const mainSource = readFileSync(mainFile, "utf8");
 const mainRequire = createRequire(mainFile);
 
-function fixture({ packaged = true, updaterMissing = false, forkUpdates = true } = {}) {
+function fixture({ packaged = true, updaterMissing = false } = {}) {
 	let settings: string | Error = JSON.stringify({ version: 1, general: { autoUpdate: true } });
 	const settingsReads: string[] = [];
 	const order: string[] = [];
@@ -106,8 +106,7 @@ function fixture({ packaged = true, updaterMissing = false, forkUpdates = true }
 			};
 			return mainRequire(id);
 		},
-		// Mobile fork: upstream updates are off by default; this suite covers the upstream updater code.
-		process: { argv: [], env: { LH_DEV_URL: "http://127.0.0.1:9000", ...(forkUpdates ? { LH_FORK_UPSTREAM_UPDATES: "1" } : {}) }, platform: "darwin", on() {} },
+		process: { argv: [], env: { LH_DEV_URL: "http://127.0.0.1:9000" }, platform: "darwin", on() {} },
 		__dirname: path.dirname(mainFile), URL, AbortController,
 		setInterval: (callback: () => void, delay: number) => intervals.push({ callback, delay }),
 		setTimeout() {},
@@ -334,12 +333,22 @@ describe("startup, timer, trusted IPC and menu wiring", () => {
 });
 
 describe("mobile fork", () => {
-	it("upstream auto-update is off by default: no check, status disabled, no settings read", async () => {
-		const f = fixture({ forkUpdates: false });
-		f.run("setupAutoUpdater()"); await f.check(true); await f.check();
-		assert.equal(f.updater.checks, 0);
-		assert.equal(f.settingsReads.length, 0);
-		assert.equal(f.state().status, "disabled");
+	it("a packaged app checks for updates by default", async () => {
+		const f = fixture();
+		f.run("setupAutoUpdater()"); await f.check();
+		assert.equal(f.updater.checks, 1);
+		assert.notEqual(f.state().status, "disabled");
+	});
+
+	// An upstream feed would replace this app with upstream's and remove phone
+	// access. Keep this test green after each upstream merge.
+	it("the only update feed is the fork's own repo", () => {
+		const config = readFileSync(path.join(path.dirname(mainFile), "..", "electron-builder.yml"), "utf8");
+		const publish = config.slice(config.search(/^publish:/m));
+		const values = (key: string) => [...publish.matchAll(new RegExp(`^\\s*(?:- )?${key}:\\s*(\\S+)`, "gm"))].map(m => m[1]);
+		assert.deepEqual(values("provider"), ["github"]);
+		assert.deepEqual(values("owner"), ["cnovelles"]);
+		assert.deepEqual(values("repo"), ["orbitutor"]);
 	});
 
 	it("the app menu has Phone Access", () => {

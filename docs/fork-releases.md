@@ -54,6 +54,7 @@ Known risk (accepted by the owner on 2026-11-30): `release.yml` (from upstream) 
 - The update feed is the fork's own GitHub Releases (`publish` in [`electron-builder.yml`](../electron-builder.yml), `owner: cnovelles`). A packaged fork app never reads upstream's releases.
 - A tag that release-please makes with the default `GITHUB_TOKEN` does not start other workflows. Thus the tag does not start `release.yml`.
 - The macOS job of `release.yml` needs a Developer ID certificate and notarization secrets on GitHub. The fork does not put them there. The Mac apps are signed and notarized on the maintainer's Mac (see "Build and sign the installers by hand").
+- The app checks this feed at startup and every 24 hours, starting with 0.9.0. Version 0.8.0 and older fork builds never check, so install 0.9.0 by hand over them. After each upstream merge, `tests/automatic-updates.test.ts` must still show that the feed is the fork's own repo.
 - An auto-update needs the `latest*.yml` feeds and the ZIP (Mac) in the release. A release without them gives an updater log line, and the app keeps working.
 
 ### Status of 0.8.0 (2026-12-03)

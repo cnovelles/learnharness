@@ -46,9 +46,6 @@ const path = require("node:path");
 const SIDEBAR_AUTOCLOSE = 928;
 
 const PRODUCT_NAME = "OrbiTutor";
-// Mobile fork: upstream auto-update is off. LH_FORK_UPSTREAM_UPDATES=1 turns
-// it back on (the upstream updater tests use it to keep that code covered).
-const FORK_UPDATES_DISABLED = process.env.LH_FORK_UPSTREAM_UPDATES !== "1";
 let phoneAccess = null; // mobile fork: phone gateway + its window
 
 // APP NAME → userData (owner, 2026-10-10): the Application Support dir is
@@ -590,13 +587,6 @@ function installUpdateNow() {
 }
 
 function setupAutoUpdater() {
-	// Mobile fork: an upstream update would replace this fork and remove phone
-	// access. Merge upstream releases into the fork manually instead.
-	if (FORK_UPDATES_DISABLED) {
-		log("auto-update: mobile fork — updater disabled");
-		reportUpdateStatus("disabled");
-		return;
-	}
 	if (!app.isPackaged) {
 		log("auto-update: dev build — updater disabled");
 		reportUpdateStatus("disabled");
