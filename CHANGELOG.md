@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.0](https://github.com/cnovelles/orbitutor/compare/v0.8.0...v0.9.0) (2026-12-04)
+
+
+### Features
+
+* **desktop:** turn on automatic updates from the orbitutor releases ([#19](https://github.com/cnovelles/orbitutor/issues/19)) ([e418fea](https://github.com/cnovelles/orbitutor/commit/e418fea588d2911484e7c0679935373097d47a92))
+* **release:** sign and notarize the mac installers by hand ([#13](https://github.com/cnovelles/orbitutor/issues/13)) ([81ec12e](https://github.com/cnovelles/orbitutor/commit/81ec12e90bd8f5529824d26186922c401dbcc7e2))
+
+
+### Bug Fixes
+
+* **phone-access:** harden the phone gateway (review items 3 to 7) ([#15](https://github.com/cnovelles/orbitutor/issues/15)) ([6c2782e](https://github.com/cnovelles/orbitutor/commit/6c2782e2f86e3b2a8acdbe10f81dbf34f3d194b8))
+* **release:** limit helper entitlements and keep tests out of the payload ([#14](https://github.com/cnovelles/orbitutor/issues/14)) ([7c94f16](https://github.com/cnovelles/orbitutor/commit/7c94f161adeeba2e2964d45d9c19db285b284241))
+
 ## [0.8.0](https://github.com/cnovelles/learnharness/compare/v0.7.0...v0.8.0) (2026-12-01)
 
 
